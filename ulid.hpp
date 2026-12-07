@@ -97,37 +97,25 @@ namespace ulid{
 	class ulid_t final{
 	public:
 		using byte = std::uint8_t;
-		using PRNG = rnd::Random<RomuDuoJr>;
+		using PRNG = rnd::Random<rnd::RomuDuoJr>;
 		// Feel free to replace RomuDuoJr with any PRNG you like (e.g. std::mt19937).
 		// RomuDuoJr is the default here because it is tiny, extremely fast, and produces
 		// good statistical quality for non-cryptographic identifiers.
 		// see: https://github.com/ulfben/cpp_prngs/ for benchmarks and more information
 
 		[[nodiscard]] static ulid_t generate() noexcept{
-			const auto ts = now_ms();
-			static thread_local auto rng = PRNG{salted_seed(ts)};
-			ulid_t ulid{};
-			write_big_endian<6>(ts, ulid.timestamp_bytes()); //fill timestamp bytes			
-			for(auto& b : ulid.random_bytes()){
-				b = rng.bits_as<byte>(); // get a uniformly-distributed byte from the PRNG.
-					// Similar in use to std::uniform_int_distribution(0,255), but drastically faster.
-			}
-			return ulid;
+			return generate_at(now_ms());
 		}
 
 		[[nodiscard]] static ulid_t generate_monotonic() noexcept{
 			const auto ts = now_ms();
-			static thread_local auto rng = PRNG{salted_seed(ts)};
 			static thread_local ulid_t last{}; // previously generated ULID
 			static thread_local std::uint64_t last_ts = 0;
 			static thread_local bool have_last = false;
 
 			if(!have_last || ts > last_ts){ // new millisecond: fresh timestamp + fresh randomness			
+				last = generate_at(ts);
 				last_ts = ts;
-				write_big_endian<6>(ts, last.timestamp_bytes());
-				for(auto& b : last.random_bytes()){
-					b = rng.bits_as<byte>();
-				}
 				have_last = true;
 			} else{ // same millisecond OR clock went backwards.			
 				// we re-use the same timestamp and just bump the random field.			
@@ -306,6 +294,16 @@ namespace ulid{
 		};
 
 		std::array<byte, 16> data{};
+
+		static ulid_t generate_at(std::uint64_t ts) noexcept{			
+			static thread_local auto rng = PRNG{salted_seed(ts)};
+			ulid_t ulid{};
+			write_big_endian<6>(ts, ulid.timestamp_bytes());
+			for(auto& b : ulid.random_bytes()){
+				b = rng.bits_as<byte>();
+			}
+			return ulid;
+		}
 
 		constexpr std::span<byte, 6> timestamp_bytes() noexcept{
 			return std::span<byte, 6>{data.begin(), 6};

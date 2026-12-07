@@ -82,6 +82,15 @@ The repository ships with test.cpp, a comprehensive correctness suite based on G
 - Spec example roundtrips
 - Timestamp and byte-level correctness
 
+To run the tests locally, open `cpp_ulid.slnx` in Visual Studio and restore NuGet packages for the solution before building. The test project uses the MSVC C++ toolset and Windows SDK 10.0.26100.0. The GoogleTest package is declared in `packages.config` and downloaded during restore.
+
+From a Visual Studio Developer PowerShell, you can restore, build, and run the x64 Debug tests:
+
+```powershell
+msbuild cpp_ulid.slnx -restore -p:RestorePackagesConfig=true -p:Configuration=Debug -p:Platform=x64
+.\x64\Debug\cpp_ulid.exe
+```
+
 You can [run all tests on compiler-explorer](https://compiler-explorer.com/z/f9Mfebxv5).
 
 ## Dependencies
