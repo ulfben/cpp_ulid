@@ -7,6 +7,7 @@
 #include <optional>
 #include <ostream>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <format>
@@ -43,6 +44,8 @@
 //       Per-thread monotonic ULID generator. Ensures lexicographically
 //       increasing values within a thread, even with clock rollback or
 //       multiple IDs within the same millisecond.
+//       Throws std::overflow_error if the random field is exhausted before
+//       the clock advances beyond the last generated timestamp.
 //
 //   - ulid_t::from_string(string_view)
 //       Parse a 26-character canonical Crockford Base32 ULID.
@@ -94,6 +97,10 @@
 
 namespace ulid{
 
+	namespace detail{
+		class monotonic_generator;
+	}
+
 	class ulid_t final{
 	public:
 		using byte = std::uint8_t;
@@ -107,22 +114,7 @@ namespace ulid{
 			return generate_at(now_ms());
 		}
 
-		[[nodiscard]] static ulid_t generate_monotonic() noexcept{
-			const auto ts = now_ms();
-			static thread_local ulid_t last{}; // previously generated ULID
-			static thread_local std::uint64_t last_ts = 0;
-			static thread_local bool have_last = false;
-
-			if(!have_last || ts > last_ts){ // new millisecond: fresh timestamp + fresh randomness			
-				last = generate_at(ts);
-				last_ts = ts;
-				have_last = true;
-			} else{ // same millisecond OR clock went backwards.			
-				// we re-use the same timestamp and just bump the random field.			
-				increment_big_endian(last.random_bytes());
-			}
-			return last;
-		}
+		[[nodiscard]] static ulid_t generate_monotonic();
 
 		[[nodiscard]] constexpr static ulid_t from_bytes(std::span<const byte, 16> bytes) noexcept{
 			ulid_t ulid{}; // manual copy to avoid pulling in <algorithm>. sorry for the crime scene!
@@ -286,6 +278,8 @@ namespace ulid{
 		constexpr auto operator<=>(const ulid_t&) const = default;
 
 	private:
+		friend class detail::monotonic_generator;
+
 		static constexpr char ENCODING[32] = {
 			'0','1','2','3','4','5','6','7','8','9',
 			'A','B','C','D','E','F','G','H','J','K',
@@ -356,17 +350,15 @@ namespace ulid{
 			return static_cast<std::uint32_t>((hi >> (shift - 64)) & 0x1Fu); // shift in [64, 125], only hits hi		 	
 		}
 
-		constexpr static void increment_big_endian(std::span<byte, 10> rand) noexcept{
+		constexpr static bool increment_big_endian(std::span<byte, 10> rand) noexcept{
 			for(auto it = rand.rbegin(); it != rand.rend(); ++it){ // ULID is big-endian, so increment from least significant byte (back)
 				if(*it != 0xFF){
 					++(*it);
-					return;
+					return true;
 				}
 				*it = 0;
 			}
-			// If we get here, we overflowed 80 bits (all 0xFF -> all 0x00).
-			// Monotonicity within that millisecond is technically broken,
-			// but if you're greedy enough to take 2^80 IDs/ms ... you deserve it. :P
+			return false;
 		}
 
 		//helper for extracting bytes in big-endian order
@@ -435,7 +427,32 @@ namespace ulid{
 
 	};
 
+	namespace detail{
+		class monotonic_generator{
+			std::optional<ulid_t> last;
 
+		public:
+			template<class Generate>
+			[[nodiscard]] ulid_t generate(std::uint64_t ts, Generate generate_at){
+				if(!last || ts > last->timestamp_ms()){
+					last = generate_at(ts);
+					return *last;
+				}
+
+				auto next = *last;
+				if(!ulid_t::increment_big_endian(next.random_bytes())){
+					throw std::overflow_error{"Monotonic ULID random field exhausted"};
+				}
+				last = next;
+				return next;
+			}
+		};
+	}
+
+	inline ulid_t ulid_t::generate_monotonic(){
+		static thread_local detail::monotonic_generator generator;
+		return generator.generate(now_ms(), generate_at);
+	}
 
 	inline std::ostream& operator<<(std::ostream& os, const ulid_t& id){
 		return os << id.to_string();

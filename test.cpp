@@ -111,6 +111,22 @@ namespace {
 		}
 	}
 
+	TEST(Ulid, MonotonicOverflowPreservesStateUntilClockAdvances){
+		constexpr std::uint64_t timestamp = 42;
+		const auto near_max_random = [](std::uint64_t ts){
+			return ulid_t::from_uint64s((ts << 16) | 0xFFFF, 0xFFFFFFFFFFFFFFFEULL);
+		};
+
+		ulid::detail::monotonic_generator generator;
+		EXPECT_EQ(generator.generate(timestamp, near_max_random), near_max_random(timestamp));
+		const auto maximum = ulid_t::from_uint64s((timestamp << 16) | 0xFFFF, 0xFFFFFFFFFFFFFFFFULL);
+		EXPECT_EQ(generator.generate(timestamp, near_max_random), maximum);
+
+		EXPECT_THROW(static_cast<void>(generator.generate(timestamp, near_max_random)), std::overflow_error);
+		EXPECT_THROW(static_cast<void>(generator.generate(timestamp - 1, near_max_random)), std::overflow_error);
+		EXPECT_EQ(generator.generate(timestamp + 1, near_max_random), near_max_random(timestamp + 1));
+	}
+
 	TEST(Ulid, GenerateProducesMostlyUniqueIds){
 		constexpr int N = 2000;
 		std::set<std::string> s;
