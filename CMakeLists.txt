@@ -30,7 +30,16 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/cpp_ulidConfig.cmake"
 install(FILES LICENSE.txt DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/cpp_ulid")
 
 option(CPP_ULID_BUILD_TESTS "Build the cpp_ulid test suite" OFF)
-if(CPP_ULID_BUILD_TESTS)
+option(CPP_ULID_BUILD_EXAMPLES "Build the cpp_ulid examples" OFF)
+
+if(CPP_ULID_BUILD_TESTS OR CPP_ULID_BUILD_EXAMPLES)
     enable_testing()
+endif()
+
+if(CPP_ULID_BUILD_TESTS)
     add_subdirectory(tests)
+endif()
+
+if(CPP_ULID_BUILD_EXAMPLES)
+    add_subdirectory(examples)
 endif()
