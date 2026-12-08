@@ -89,7 +89,7 @@ Finish the README API table and show default generation, a compile-time ULID, a 
 
 **Checks before merge**
 
-- [ ] Build and run the demo against the pinned revision in CI.
+- [x] Build and run the demo against the pinned revision in CI.
 - [x] Compile the README examples and exercise the core build with examples disabled.
 
 ## 7. Fix the readable timestamp boundary
