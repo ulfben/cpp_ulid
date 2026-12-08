@@ -11,7 +11,7 @@ Students use the source and README together. Preserve comments that explain the 
 - [x] 1. [Package the library and run GoogleTest in CI](#1-package-the-library-and-run-googletest-in-ci) · [PR #3](https://github.com/ulfben/cpp_ulid/pull/3)
 - [x] 2. [Add checked value construction and stateless generation](#2-add-checked-value-construction-and-stateless-generation) · [PR #4](https://github.com/ulfben/cpp_ulid/pull/4)
 - [x] 3. [Expose a caller-owned monotonic generator](#3-expose-a-caller-owned-monotonic-generator) · [PR #5](https://github.com/ulfben/cpp_ulid/pull/5)
-- [ ] 4. [Add optional randomness adapters](#4-add-optional-randomness-adapters)
+- [x] 4. [Add optional randomness adapters](#4-add-optional-randomness-adapters) · [PR #6](https://github.com/ulfben/cpp_ulid/pull/6)
 - [ ] 5. [Replace the default PRNG and remove the copied headers](#5-replace-the-default-prng-and-remove-the-copied-headers)
 - [ ] 6. [Build a demo against upstream cpp_prngs](#6-build-a-demo-against-upstream-cpp_prngs)
 - [ ] 7. [Fix the readable timestamp boundary](#7-fix-the-readable-timestamp-boundary)
@@ -97,4 +97,5 @@ This PR can land any time after packaging. Keep the 35-character readable format
 
 **Checks before merge**
 
-- Round-trip `9999-12-31T23:59:59.999Z`. Reject readable formatting for the first millisecond of year 10000 and the maximum 48-bit timestamp. Round-trip that maximum in canonical Base32.
+- [x] Round-trip `9999-12-31T23:59:59.999Z`. Reject readable formatting for the first millisecond of year 10000 and the maximum 48-bit timestamp. Round-trip that maximum in canonical Base32.
+- [x] Keep calendar validation and Crockford aliases. Verify the simplified parser at compile time.

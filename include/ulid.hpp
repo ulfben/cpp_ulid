@@ -100,7 +100,7 @@
 //   - ulid_t::from_readable_string(string_view)
 //       Parse the 35-character human-readable form with a four-digit year
 //       "YYYYMMDDThhmmssmmmZxxxxxxxxxxxxxxxx".
-//       Returns std::nullopt on an invalid timestamp or suffix.
+//       Can run at compile time and returns std::nullopt on invalid input.
 //
 //   - ulid_t::from_bytes(span<const byte,16>)
 //       Construct a ULID directly from its 16-byte big-endian form.
@@ -115,7 +115,8 @@
 //
 //   - ulid_t::to_readable_string() const
 //       Show the UTC date and time followed by the same random suffix.
-//       Use the 35-character readable form for dates with four-digit years.
+//       The 35-character form covers years 1970 through 9999.
+//       Later dates throw std::out_of_range.
 //
 //   - ulid_t::to_bytes() const
 //       Return the 16 bytes in big-endian order.
@@ -327,7 +328,7 @@ namespace ulid{
 		// Note: from_readable_string() is an extension and not part of the ULID standard.
 		// Expects "YYYYMMDDThhmmssmmmZrrrrrrrrrrrrrrrr" (35 chars).
 		// Timestamp ends at Z, after which follows 16-char Crockford Base32 randomness (same as canonical ULID)
-		[[nodiscard]] static std::optional<ulid_t> from_readable_string(std::string_view s){			
+		[[nodiscard]] constexpr static std::optional<ulid_t> from_readable_string(std::string_view s) noexcept{
 			if(s.size() != 35 || s[8] != 'T' || s[18] != 'Z'){
 				return std::nullopt;
 			}			
@@ -354,8 +355,8 @@ namespace ulid{
 			if(!year_num || !month_num || !day_num || !hour_num || !minute_num || !second_num || !millis_num){
 				return std::nullopt;
 			}
-			if(*month_num == 0 || *month_num > 12 || *day_num == 0 || *day_num > 31 || *hour_num > 23 || *minute_num > 59 || *second_num > 59 || *millis_num > 999){
-				return std::nullopt; //failed basic range checks 
+			if(*hour_num > 23 || *minute_num > 59 || *second_num > 59){
+				return std::nullopt; // Reject times like 24:00 instead of rolling into the next day.
 			}
 			
 			using namespace std::chrono;
@@ -369,7 +370,9 @@ namespace ulid{
 				return std::nullopt;
 			}
 						
-			const sys_days day_tp{ymd}; // Start from midnight UTC on that date
+			// Start from midnight UTC. Count in milliseconds from the start so
+			// the intermediate hours and minutes can't overflow on distant dates.
+			const sys_time<milliseconds> day_tp{sys_days{ymd}};
 
 			// Add the time-of-day components
 			// The resulting time_point will have millisecond precision.
@@ -380,17 +383,23 @@ namespace ulid{
 				+ seconds{*second_num}
 			+ milliseconds{*millis_num};
 			
-			const auto dur = tp.time_since_epoch();
-			if(dur < milliseconds::zero()){
-				return std::nullopt; // if someone passes a date before 1970-01-01, tp.time_since_epoch() is negative, which would wrap our uint64
+			const auto timestamp_ms = detail::timestamp_from_clock(tp);
+			if(!timestamp_ms){
+				return std::nullopt;
 			}
-			
-			const auto timestamp_ms = static_cast<std::uint64_t>(dur.count()); // milliseconds since Unix epoch
-			ulid_t tmp{}; // empty ULID we will populate with the parsed timestamp
-			write_big_endian<6>(timestamp_ms, tmp.timestamp_bytes()); // write the 48-bit timestamp into the first 6 bytes
-			std::string canonical = tmp.to_string(); // encode this partial ULID into canonical 26-char Base32 form
-			canonical.replace(10, 16, s.substr(19, 16)); // splice in the 16-char randomness from the readable input
-			return ulid_t::from_string(canonical); // parse the completed canonical ULID
+
+			// Both formats use the same 16 Base32 digits for the random field.
+			// Give from_string() a zero timestamp and the original suffix, then
+			// replace the first six bytes with the timestamp from the date.
+			std::array<char, 26> canonical{};
+			canonical.fill('0');
+			s.copy(canonical.data() + 10, 16, 19);
+			auto id = from_string(std::string_view{canonical.data(), canonical.size()});
+			if(!id){
+				return std::nullopt;
+			}
+			write_big_endian<6>(*timestamp_ms, id->timestamp_bytes());
+			return id;
 		}
 
 		[[nodiscard]] constexpr std::string to_string() const{
@@ -426,6 +435,10 @@ namespace ulid{
 			using namespace std::chrono;
 			using sys_ms = std::chrono::sys_time<std::chrono::milliseconds>;
 			const auto tp = sys_ms{milliseconds{timestamp_ms()}};
+			constexpr auto first_five_digit_year = sys_days{year{10000}/January/1};
+			if(tp >= first_five_digit_year){
+				throw std::out_of_range{"Readable ULID format requires a four-digit year"};
+			}
 			const auto ms = duration_cast<milliseconds>(tp.time_since_epoch());
 			std::string out = std::format("{:%Y%m%dT%H%M%S}{}Z", //YYYYMMDDThhmmssnnnZ, 19 chars for date-time
 				floor<std::chrono::seconds>(tp),

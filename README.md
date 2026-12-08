@@ -129,10 +129,13 @@ Call `sequence.generate(fill)` or `sequence.try_generate(fill)` to use the syste
 
 The order guarantee applies to each generator instance. If threads share an instance, guard calls with a mutex. Use `ulid_t::generate_monotonic()` for a ready-made sequence on the current thread.
 
-## Human-readable extension:
-This library also supports a non-standard 35-character ULID variant with an embedded ISO8601 timestamp (`YYYYMMDDThhmmssmmmZ`). It preserves millisecond resolution and the same sort order as canonical ULIDs, while making the timestamp easier to inspect in logs, filenames, and debugging tools.
+## Human-readable extension
 
-Use `to_readable_string()` and `from_readable_string()` to convert to and from this representation.
+This library also supports a non-standard 35-character ULID variant with an embedded ISO8601 timestamp (`YYYYMMDDThhmmssmmmZ`). For UTC dates from 1970 through 9999, it preserves millisecond resolution and the same sort order as canonical ULIDs, while making the timestamp easier to inspect in logs, filenames, and debugging tools.
+
+Use `to_readable_string()` and `from_readable_string()` to convert to and from this representation. Formatting a later timestamp throws `std::out_of_range` because its year needs five digits. Use `to_string()` and `from_string()` for the full 48-bit timestamp range.
+
+The readable parser can also run at compile time. It checks the calendar date and uses the same Base32 decoder as the canonical parser for the random suffix.
 
 ## Creation
 | Function                                          | Returns            | Description                                                                                                                                  |
@@ -145,7 +148,7 @@ Use `to_readable_string()` and `from_readable_string()` to convert to and from t
 | `from_bytes(span<const byte,16>) noexcept`        | `ulid_t`           | Constructs from 16 raw bytes.                                                                                                                |                                                                                                            |
 | `from_uint64s(uint64_t hi, uint64_t lo) noexcept` | `ulid_t` | Constructs a ULID from a 128-bit big-endian value split into high and low 64-bit words. |
 | `from_string(string_view) noexcept`               | `optional<ulid_t>` | Parses a 26-character Base32 ULID. Accepts lowercase and ambiguous input, returns canonical ULID or nullopt.|
-| `from_readable_string(string_view)`               | `optional<ulid_t>` | Parses the extended 35-character format (`YYYYMMDDThhmmssmmmZxxxxxxxxxxxxxxxx`). Human-readable timestamp + 16-char ULID randomness. Returns canonical ULID or `nullopt` on invalid input. |
+| `from_readable_string(string_view) noexcept`      | `optional<ulid_t>` | Parses the extended 35-character format (`YYYYMMDDThhmmssmmmZxxxxxxxxxxxxxxxx`). Returns `nullopt` on invalid input. Can run at compile time. |
 
 ### Caller-owned monotonic generation
 
@@ -158,7 +161,7 @@ Use `to_readable_string()` and `from_readable_string()` to convert to and from t
 | Method                                          | Returns    | Description                                          |
 | ----------------------------------------------- | ---------- | ---------------------------------------------------- |
 | `to_string() const`                      | `string`   | 26-character canonical uppercase Crockford Base32 representation. |
-| `to_readable_string() const`                      | `string`   | 35-character representation with human-readable ISO8601-form timestamp (`YYYYMMDDThhmmssmmmZ`). |
+| `to_readable_string() const`                      | `string`   | 35-character representation for UTC years 1970 through 9999. Throws `std::out_of_range` for later timestamps. |
 | `explicit operator string() const`              | `string`   | Same as `to_string()`.                               |
 | `to_bytes() const noexcept`      | `array<byte,16>`    | Raw bytes in big-endian layout.                      |
 | `as_bytes() const noexcept` | `span<const byte,16>`     | Borrow internal bytes.                               |
