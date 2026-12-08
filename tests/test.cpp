@@ -9,6 +9,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 #include <sstream>
 
@@ -158,6 +159,18 @@ namespace {
 	static_assert(fixed_id.has_value());
 	static_assert(fixed_id->to_string() == "000000001A0000000000000000");
 
+	static_assert(!std::is_copy_constructible_v<ulid::monotonic_generator>);
+	static_assert(!std::is_copy_assignable_v<ulid::monotonic_generator>);
+	static_assert(!std::is_move_constructible_v<ulid::monotonic_generator>);
+	static_assert(!std::is_move_assignable_v<ulid::monotonic_generator>);
+	static_assert([]{
+		ulid::monotonic_generator generator;
+		const auto first = generator.try_generate(42, fill_zero);
+		const auto second = generator.try_generate(41, fill_zero);
+		return first && second && first->timestamp_ms() == 42 &&
+			second->timestamp_ms() == 42 && second->as_bytes().back() == 1;
+	}());
+
 	TEST(Ulid, RoundtripGenerate){
 		// Basic property test: generate -> to_string -> from_string is identity.
 		for(int i = 0; i < 1000; ++i){
@@ -202,18 +215,93 @@ namespace {
 
 	TEST(Ulid, MonotonicOverflowPreservesStateUntilClockAdvances){
 		constexpr std::uint64_t timestamp = 42;
-		const auto near_max_random = [](std::uint64_t ts){
-			return ulid_t::from_uint64s((ts << 16) | 0xFFFF, 0xFFFFFFFFFFFFFFFEULL);
+		int fill_calls = 0;
+		const auto fill = [&fill_calls](ulid::random_field_view bytes) noexcept{
+			++fill_calls;
+			std::ranges::fill(bytes, 0xFF);
+			bytes.back() = 0xFE;
 		};
 
-		ulid::detail::monotonic_generator generator;
-		EXPECT_EQ(generator.generate(timestamp, near_max_random), near_max_random(timestamp));
-		const auto maximum = ulid_t::from_uint64s((timestamp << 16) | 0xFFFF, 0xFFFFFFFFFFFFFFFFULL);
-		EXPECT_EQ(generator.generate(timestamp, near_max_random), maximum);
+		ulid::monotonic_generator generator;
+		const auto first = generator.generate(timestamp, fill);
+		EXPECT_EQ(first.timestamp_ms(), timestamp);
+		EXPECT_EQ(first.as_bytes().back(), 0xFE);
+		const auto maximum = generator.generate(timestamp, fill);
+		EXPECT_EQ(maximum.timestamp_ms(), timestamp);
+		EXPECT_TRUE(std::ranges::all_of(maximum.as_bytes().last<10>(), [](auto byte){ return byte == 0xFF; }));
 
-		EXPECT_THROW(static_cast<void>(generator.generate(timestamp, near_max_random)), std::overflow_error);
-		EXPECT_THROW(static_cast<void>(generator.generate(timestamp - 1, near_max_random)), std::overflow_error);
-		EXPECT_EQ(generator.generate(timestamp + 1, near_max_random), near_max_random(timestamp + 1));
+		EXPECT_THROW(static_cast<void>(generator.generate(timestamp, fill)), std::overflow_error);
+		EXPECT_FALSE(generator.try_generate(timestamp - 1, fill).has_value());
+		EXPECT_FALSE(generator.try_generate(timestamp, fill).has_value());
+		EXPECT_EQ(fill_calls, 1);
+
+		const auto resumed = generator.try_generate(timestamp + 1, fill);
+		ASSERT_TRUE(resumed.has_value());
+		EXPECT_GT(*resumed, maximum);
+		EXPECT_EQ(resumed->timestamp_ms(), timestamp + 1);
+		EXPECT_EQ(resumed->as_bytes().back(), 0xFE);
+		EXPECT_EQ(fill_calls, 2);
+	}
+
+	TEST(Ulid, MonotonicIncrementCarriesWhileClockRollsBack){
+		ulid::monotonic_generator generator;
+		const auto fill = [](ulid::random_field_view bytes) noexcept{
+			fill_zero(bytes);
+			bytes.back() = 0xFF;
+		};
+		const auto first = generator.generate(42, fill);
+		const auto second = generator.generate(41, fill);
+		EXPECT_LT(first, second);
+		EXPECT_EQ(second.timestamp_ms(), 42u);
+		// The rightmost byte rolled over and carried 1 into its neighbor.
+		constexpr std::array<ulid_t::byte, 2> expected{1, 0};
+		EXPECT_TRUE(std::ranges::equal(second.as_bytes().last<2>(), expected));
+	}
+
+	TEST(Ulid, MonotonicInvalidTimestampAndFillerFailurePreserveState){
+		ulid::monotonic_generator generator;
+		const auto first = generator.generate(42, fill_zero);
+		int failed_fills = 0;
+		const auto fail = [&failed_fills](ulid::random_field_view bytes){
+			++failed_fills;
+			bytes.front() = 0xFF;
+			throw std::runtime_error{"Filler failed"};
+		};
+		static_assert(noexcept(generator.try_generate(42, fill_zero)));
+		static_assert(noexcept(generator.try_generate(fill_zero)));
+		static_assert(!noexcept(generator.try_generate(43, fail)));
+		static_assert(!noexcept(generator.try_generate(fail)));
+
+		constexpr std::uint64_t invalid_timestamp = 0x1'0000'0000'0000;
+		EXPECT_FALSE(generator.try_generate(invalid_timestamp, fail).has_value());
+		EXPECT_THROW(static_cast<void>(generator.generate(invalid_timestamp, fail)), std::out_of_range);
+		EXPECT_EQ(failed_fills, 0);
+		EXPECT_THROW(static_cast<void>(generator.try_generate(43, fail)), std::runtime_error);
+		EXPECT_THROW(static_cast<void>(generator.generate(43, fail)), std::runtime_error);
+		EXPECT_EQ(failed_fills, 2);
+
+		const auto next = generator.generate(42, fill_zero);
+		EXPECT_LT(first, next);
+		// Only the counter's last byte changed. The failed filler left no trace.
+		EXPECT_EQ(next.to_string(), "000000001A0000000000000001");
+		EXPECT_EQ(generator.generate(43, fill_zero), ulid_t::generate(43, fill_zero));
+	}
+
+	TEST(Ulid, MonotonicGeneratorsKeepSeparateSequences){
+		ulid::monotonic_generator a;
+		ulid::monotonic_generator b;
+		const auto first = a.generate(42, fill_zero);
+		const auto second = a.generate(42, fill_zero);
+		EXPECT_EQ(b.generate(42, fill_zero), first);
+		EXPECT_EQ(b.generate(42, fill_zero), second);
+	}
+
+	TEST(Ulid, MonotonicSystemClockOverloadsUseTheSameSequence){
+		ulid::monotonic_generator generator;
+		const auto first = generator.generate(fill_zero);
+		const auto next = generator.try_generate(fill_zero);
+		ASSERT_TRUE(next.has_value());
+		EXPECT_LT(first, *next);
 	}
 
 	TEST(Ulid, GenerateProducesMostlyUniqueIds){
