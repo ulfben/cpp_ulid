@@ -11,10 +11,7 @@ target_compile_features(cpp_ulid INTERFACE cxx_std_23)
 target_sources(cpp_ulid INTERFACE
     FILE_SET HEADERS
     BASE_DIRS include
-    FILES
-        include/ulid.hpp
-        include/ulid/detail/random.hpp
-        include/ulid/detail/romuduojr.hpp
+    FILES include/ulid.hpp
 )
 
 set(cpp_ulid_config_dir "${CMAKE_INSTALL_LIBDIR}/cmake/cpp_ulid")

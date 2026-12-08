@@ -1,10 +1,9 @@
 #pragma once
-#include "ulid/detail/random.hpp" // from https://github.com/ulfben/cpp_prngs/
-#include "ulid/detail/romuduojr.hpp" // from https://github.com/ulfben/cpp_prngs/
 #include <array>
 #include <chrono>
 #include <compare>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <ostream>
@@ -42,6 +41,7 @@
 //       Create a ULID using the current timestamp and a per-thread PRNG.
 //       IDs from the same millisecond can appear in either order.
 //       Throws std::out_of_range if the clock is outside the ULID range.
+//       Errors while seeding the default engine also reach the caller.
 //
 //   - ulid_t::generate(fill), ulid_t::generate(timestamp_ms, fill)
 //       Use the system clock or pass a timestamp in milliseconds since the
@@ -137,7 +137,9 @@
 //
 // Notes
 // -----
-//   - Uses RomuDuoJr by default, but the PRNG backend is pluggable.
+//   - The no-argument methods share one std::mt19937_64 per thread.
+//     They seed it from std::random_device when they first need random bytes.
+//     When you pass your own filler, it supplies the bytes directly.
 //
 // Many thanks to Marius Bancila for inspiration:
 //   https://mariusbancila.ro/blog/2025/11/27/universally-unique-lexicographically-sortable-identifiers-ulids/
@@ -184,6 +186,33 @@ namespace ulid{
 		template<class Rng>
 		concept byte_range_urbg = std::uniform_random_bit_generator<Rng> && (urbg_bit_width<Rng>() >= 8);
 
+		inline std::optional<std::mt19937_64>& default_engine_slot() noexcept{
+			// An empty slot lets each thread start without constructing an engine.
+			static thread_local std::optional<std::mt19937_64> engine;
+			return engine;
+		}
+
+		template<class Seed>
+		std::mt19937_64& default_engine(Seed seed){
+			auto& engine = default_engine_slot();
+			if(!engine){
+				// Build the engine first. If seeding throws, the next call can retry.
+				engine.emplace(seed());
+			}
+			return *engine;
+		}
+
+		inline std::mt19937_64 seed_default_engine(){
+			std::random_device device;
+			std::array<unsigned, 8> seed_words{};
+			for(auto& word : seed_words){
+				word = device();
+			}
+			// Use several draws so a single number doesn't determine the whole stream.
+			std::seed_seq seed(seed_words.begin(), seed_words.end());
+			return std::mt19937_64{seed};
+		}
+
 		// A 1 in bit 48 would need a seventh byte. Subtract one to get
 		// the largest number that fits in the six timestamp bytes.
 		inline constexpr std::uint64_t max_timestamp_ms = (std::uint64_t{1} << 48) - 1;
@@ -227,17 +256,9 @@ namespace ulid{
 	class ulid_t final{
 	public:
 		using byte = std::uint8_t;
-		using PRNG = rnd::Random<rnd::RomuDuoJr>;
-		// Feel free to replace RomuDuoJr with any PRNG you like (e.g. std::mt19937).
-		// RomuDuoJr is the default here because it is tiny, extremely fast, and produces
-		// good statistical quality for non-cryptographic identifiers.
-		// see: https://github.com/ulfben/cpp_prngs/ for benchmarks and more information
 
 		[[nodiscard]] static ulid_t generate(){
-			const auto timestamp_ms = current_timestamp();
-			auto id = with_timestamp(timestamp_ms);
-			fill_with_default_rng(timestamp_ms, id.random_bytes());
-			return id;
+			return generate(fill_with_default_rng);
 		}
 
 		[[nodiscard]] static ulid_t generate_monotonic();
@@ -488,11 +509,10 @@ namespace ulid{
 		}
 
 		// Both default generation methods draw from the same engine on this thread.
-		static void fill_with_default_rng(std::uint64_t timestamp_ms, random_field_view bytes) noexcept{
-			static thread_local auto rng = PRNG{salted_seed(timestamp_ms)};
-			for(auto& b : bytes){
-				b = rng.bits_as<byte>();
-			}
+		static void fill_with_default_rng(random_field_view bytes){
+			auto& engine = detail::default_engine(detail::seed_default_engine);
+			const auto fill = from_urbg(engine);
+			fill(bytes);
 		}
 
 		constexpr std::span<byte, 6> timestamp_bytes() noexcept{
@@ -620,13 +640,6 @@ namespace ulid{
 			}
 		}
 
-		//helper for mixing in per-thread entropy, ensuring each thread has its own random stream
-		static std::uint64_t salted_seed(std::uint64_t timestamp) noexcept{
-			static thread_local std::uint64_t dummy{};
-			auto salt = reinterpret_cast<std::uintptr_t>(&dummy);
-			return timestamp ^ static_cast<std::uint64_t>(salt);
-		}
-
 	};
 
 	// Each object remembers the last ID in its own sequence.
@@ -702,10 +715,7 @@ namespace ulid{
 
 	inline ulid_t ulid_t::generate_monotonic(){
 		static thread_local monotonic_generator generator;
-		const auto timestamp_ms = current_timestamp();
-		return generator.generate(timestamp_ms, [timestamp_ms](random_field_view bytes) noexcept{
-			fill_with_default_rng(timestamp_ms, bytes);
-		});
+		return generator.generate(fill_with_default_rng);
 	}
 
 	inline std::ostream& operator<<(std::ostream& os, const ulid_t& id){

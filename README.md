@@ -6,13 +6,13 @@ A small, header-only C++ library for generating, parsing, and manipulating [ULID
 
 The [source header](include/ulid.hpp) is also teaching material. It walks through the byte layout, big-endian packing, and Crockford Base32 encoding.
 
-Provides fast generation, optional per-thread monotonicity, canonical [Crockford Base32 encoding](https://www.crockford.com/base32.html), and a compact, modern API. This implementation is written in standard C++23 with no external dependencies beyond the standard library (the PRNG backend is pluggable).
+Provides fast generation, optional per-thread monotonicity, canonical [Crockford Base32 encoding](https://www.crockford.com/base32.html), and a compact, modern API. The library uses one C++23 header and the standard library. You can also supply your own source of random bytes.
 
 It comes with an extensive test suite validating correctness, encoding/decoding, monotonicity, and spec compliance. 
 
 ## Add cpp_ulid to your project
 
-For a manual setup, copy the `include/` tree into your project and add it to your compiler's include paths. Include `<ulid.hpp>`.
+For a manual setup, copy `include/ulid.hpp` into your project and add its directory to your compiler's include paths. Include `<ulid.hpp>`.
 
 With CMake 3.24 or newer, add the checkout as a subdirectory:
 
@@ -67,6 +67,8 @@ if(parsed) {
 }
 ```
 
+The no-argument methods share one `std::mt19937_64` per thread. The engine is seeded from `std::random_device` when one of those methods first needs random bytes on that thread. If seeding fails, the exception reaches the caller. A caller-supplied filler provides its own bytes without initializing the default engine.
+
 ### Supply your own random bytes
 
 The first six bytes of a ULID hold the timestamp. The last ten hold randomness. Pass a function that fills those ten bytes to use your own random number generator. You can also pass a timestamp in milliseconds since the Unix epoch, which makes the result repeatable when the filler is repeatable.
@@ -106,6 +108,8 @@ int main() {
 
 If you already have a callable that returns one `std::uint8_t` at a time, use `ulid::from_byte_source(next_byte)`. It calls your source ten times per fill. Both adapters borrow their source, so keep the engine or callable alive while using the filler. You can pass either filler to `ulid_t` or to a `monotonic_generator`.
 
+If you previously used the bundled `ulid_t::PRNG` alias, declare your engine in your application and pass it through an adapter or a filler. The alias and its bundled headers have been removed.
+
 ### Keep your own monotonic sequence
 
 Use one `ulid::monotonic_generator` for IDs you want to sort in the order you created them. It remembers the previous ID. The first call and each newer timestamp use fresh random bytes from your filler. If the timestamp stays the same or moves backward, the generator keeps the previous timestamp and adds one to the random field.
@@ -140,11 +144,11 @@ The readable parser can also run at compile time. It checks the calendar date an
 ## Creation
 | Function                                          | Returns            | Description                                                                                                                                  |
 | ------------------------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `generate()`                                     | `ulid_t`           | Uses the system clock and a per-thread PRNG. IDs from the same millisecond can appear in either order. Throws `std::out_of_range` for an invalid clock. |
+| `generate()`                                     | `ulid_t`           | Uses the system clock and a per-thread PRNG. IDs from the same millisecond can appear in either order. Throws `std::out_of_range` for an invalid clock and propagates seeding failures. |
 | `generate(fill)`, `generate(timestamp_ms, fill)`    | `ulid_t`           | Uses your filler. Throws `std::out_of_range` for an invalid timestamp. |
 | `try_generate(fill)`, `try_generate(timestamp_ms, fill)` | `optional<ulid_t>` | Uses your filler. Returns `nullopt` for an invalid timestamp. The explicit-timestamp overload can run at compile time. |
 | `from_parts(timestamp_ms, bytes) noexcept`          | `optional<ulid_t>` | Constructs a ULID from a timestamp and ten bytes. Returns `nullopt` for an invalid timestamp. |
-| `generate_monotonic()`                            | `ulid_t`           | Produces a strictly increasing sequence per thread, including during clock rollback. Throws `std::out_of_range` for an invalid clock or `std::overflow_error` when the random field is exhausted. |
+| `generate_monotonic()`                            | `ulid_t`           | Produces a strictly increasing sequence per thread, including during clock rollback. Throws `std::out_of_range` for an invalid clock or `std::overflow_error` when the random field is exhausted, and propagates seeding failures. |
 | `from_bytes(span<const byte,16>) noexcept`        | `ulid_t`           | Constructs from 16 raw bytes.                                                                                                                |                                                                                                            |
 | `from_uint64s(uint64_t hi, uint64_t lo) noexcept` | `ulid_t` | Constructs a ULID from a 128-bit big-endian value split into high and low 64-bit words. |
 | `from_string(string_view) noexcept`               | `optional<ulid_t>` | Parses a 26-character Base32 ULID. Accepts lowercase and ambiguous input, returns canonical ULID or nullopt.|
