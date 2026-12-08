@@ -6,7 +6,7 @@ Package `cpp_ulid` as a single-header C++23 library, then add caller-supplied ra
 
 - [x] Share one per-thread PRNG. [PR #1](https://github.com/ulfben/cpp_ulid/pull/1)
 - [x] Reject monotonic counter overflow. [PR #2](https://github.com/ulfben/cpp_ulid/pull/2)
-- [ ] 1. [Package the library and run GoogleTest in CI](#1-package-the-library-and-run-googletest-in-ci)
+- [ ] 1. [Package the library and run GoogleTest in CI](#1-package-the-library-and-run-googletest-in-ci) · [PR #3](https://github.com/ulfben/cpp_ulid/pull/3)
 - [ ] 2. [Add checked value construction and stateless generation](#2-add-checked-value-construction-and-stateless-generation)
 - [ ] 3. [Expose a caller-owned monotonic generator](#3-expose-a-caller-owned-monotonic-generator)
 - [ ] 4. [Add optional randomness adapters](#4-add-optional-randomness-adapters)
@@ -24,9 +24,10 @@ Run the Linux test job with AddressSanitizer (ASan) and UndefinedBehaviorSanitiz
 
 **Checks before merge**
 
-- Run the existing 34 tests on MSVC x64 in Debug and Release, and under ASan and UBSan on Linux with a standard library that supports the required `<format>` features.
-- Open the CMake folder in Visual Studio, confirm individual tests appear in Test Explorer, and debug one test.
-- Build a separate consumer through `add_subdirectory()` and again against a relocated install through `find_package()`. The consumer should configure offline with tests and examples disabled.
+- [x] Run all 34 tests on MSVC x64 in Debug and Release, and under ASan and UBSan on Linux.
+- [x] Open the CMake folder in Visual Studio and verify the configured developer build through CTest.
+- [ ] Confirm individual tests appear in Visual Studio Test Explorer and debug one test from there.
+- [x] Build a separate consumer through `add_subdirectory()` and again against a relocated install through `find_package()`, with dependency fetching disabled.
 
 ## 2. Add checked value construction and stateless generation
 
