@@ -10,34 +10,7 @@ Provides fast generation, optional per-thread monotonicity, canonical [Crockford
 
 It comes with an extensive test suite validating correctness, encoding/decoding, monotonicity, and spec compliance. 
 
-## Add cpp_ulid to your project
-
-For a manual setup, copy `include/ulid.hpp` into your project and add its directory to your compiler's include paths. Include `<ulid.hpp>`.
-
-With CMake 3.24 or newer, add the checkout as a subdirectory:
-
-```cmake
-add_subdirectory(path/to/cpp_ulid)
-target_link_libraries(my_app PRIVATE cpp_ulid::cpp_ulid)
-```
-
-Or install the headers and CMake package to a prefix:
-
-```sh
-cmake -S . -B out/package
-cmake --install out/package --prefix out/install
-```
-
-Point your application's `CMAKE_PREFIX_PATH` at that prefix and use:
-
-```cmake
-find_package(cpp_ulid CONFIG REQUIRED)
-target_link_libraries(my_app PRIVATE cpp_ulid::cpp_ulid)
-```
-
-The target requests C++23. GoogleTest is fetched when the test build is enabled.
-
-### What are ULIDs?
+## What are ULIDs?
 
 A [ULID](https://github.com/ulid/spec) is a 128-bit value with the following properties:
 
@@ -199,6 +172,33 @@ The readable parser can also run at compile time. It checks the calendar date an
 | `<=>`        | Strong ordering across entire 128-bit value. |
 | `==`         | Structural equality.                         |
 | `operator<<` | Streams the canonical ULID string.           |
+
+## Installation
+
+For a manual setup, copy `include/ulid.hpp` into your project and add its directory to your compiler's include paths. Include `<ulid.hpp>`.
+
+With CMake 3.24 or newer, add the checkout as a subdirectory:
+
+```cmake
+add_subdirectory(path/to/cpp_ulid)
+target_link_libraries(my_app PRIVATE cpp_ulid::cpp_ulid)
+```
+
+Or install the headers and CMake package to a prefix:
+
+```sh
+cmake -S . -B out/package
+cmake --install out/package --prefix out/install
+```
+
+Point your application's `CMAKE_PREFIX_PATH` at that prefix and use:
+
+```cmake
+find_package(cpp_ulid CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE cpp_ulid::cpp_ulid)
+```
+
+The target requests C++23. GoogleTest is fetched when the test build is enabled.
 
 ## Tests
 

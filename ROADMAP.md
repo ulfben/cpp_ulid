@@ -13,7 +13,7 @@ Students use the source and README together. Preserve comments that explain the 
 - [x] 3. [Expose a caller-owned monotonic generator](#3-expose-a-caller-owned-monotonic-generator) · [PR #5](https://github.com/ulfben/cpp_ulid/pull/5)
 - [x] 4. [Add optional randomness adapters](#4-add-optional-randomness-adapters) · [PR #6](https://github.com/ulfben/cpp_ulid/pull/6)
 - [x] 5. [Replace the default PRNG and remove the copied headers](#5-replace-the-default-prng-and-remove-the-copied-headers) · [PR #8](https://github.com/ulfben/cpp_ulid/pull/8)
-- [ ] 6. [Build a demo against upstream cpp_prngs](#6-build-a-demo-against-upstream-cpp_prngs)
+- [x] 6. [Build a demo against upstream cpp_prngs](#6-build-a-demo-against-upstream-cpp_prngs) · [PR #9](https://github.com/ulfben/cpp_ulid/pull/9)
 - [x] 7. [Fix the readable timestamp boundary](#7-fix-the-readable-timestamp-boundary) · [PR #7](https://github.com/ulfben/cpp_ulid/pull/7)
 
 ## 1. Package the library and run GoogleTest in CI
