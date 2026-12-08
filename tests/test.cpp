@@ -4,13 +4,16 @@
 #include <cctype>
 #include <chrono>
 #include <compare>
+#include <future>
 #include <gtest/gtest.h>
 #include <limits>
 #include <random>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <type_traits>
+#include <utility>
 #include <vector>
 #include <sstream>
 
@@ -159,6 +162,79 @@ namespace {
 	constexpr auto fixed_id = ulid_t::try_generate(42, fill_zero);
 	static_assert(fixed_id.has_value());
 	static_assert(fixed_id->to_string() == "000000001A0000000000000000");
+
+	template<class Work>
+	auto run_on_fresh_thread(Work work){
+		// Use a new thread for clean thread-local state. The future also
+		// passes any exception from the worker back to the test.
+		std::packaged_task task{std::move(work)};
+		auto result = task.get_future();
+		std::jthread worker{std::move(task)};
+		return result.get();
+	}
+
+	TEST(Ulid, ConvenienceMethodsShareOneEnginePerThread){
+		std::mt19937_64 expected_engine{42};
+		const auto fill = ulid::from_urbg(expected_engine);
+		const auto expected_first = ulid_t::generate(42, fill);
+		const auto expected_second = ulid_t::generate(42, fill);
+
+		const auto generate_on_fresh_thread = []{
+			// Use a known seed and start with an empty monotonic sequence.
+			ulid::detail::default_engine([]{ return std::mt19937_64{42}; });
+			return std::array{ulid_t::generate(), ulid_t::generate_monotonic()};
+		};
+
+		for(int thread = 0; thread < 2; ++thread){
+			const auto [first, second] = run_on_fresh_thread(generate_on_fresh_thread);
+			EXPECT_TRUE(std::ranges::equal(first.as_bytes().last<10>(), expected_first.as_bytes().last<10>()));
+			EXPECT_TRUE(std::ranges::equal(second.as_bytes().last<10>(), expected_second.as_bytes().last<10>()));
+		}
+	}
+
+	TEST(Ulid, DefaultEngineInitializationCanRetryAfterFailure){
+		struct result{
+			bool stayed_empty;
+			bool reused_engine;
+			int attempts;
+		};
+
+		const auto retry_on_fresh_thread = []{
+			int attempts = 0;
+			const auto seed = [&attempts]{
+				if(++attempts == 1){
+					throw std::runtime_error{"Seeding failed"};
+				}
+				return std::mt19937_64{42};
+			};
+
+			bool stayed_empty = false;
+			try{
+				ulid::detail::default_engine(seed);
+			}catch(const std::runtime_error&){
+				stayed_empty = !ulid::detail::default_engine_slot().has_value();
+			}
+			auto& first = ulid::detail::default_engine(seed);
+			auto& second = ulid::detail::default_engine(seed);
+			return result{stayed_empty, &first == &second, attempts};
+		};
+
+		const auto outcome = run_on_fresh_thread(retry_on_fresh_thread);
+		EXPECT_TRUE(outcome.stayed_empty);
+		EXPECT_TRUE(outcome.reused_engine);
+		EXPECT_EQ(outcome.attempts, 2);
+	}
+
+	TEST(Ulid, CallerSuppliedFillerLeavesDefaultEngineUninitialized){
+		const auto generate_on_fresh_thread = []{
+			static_cast<void>(ulid_t::generate(fill_zero));
+			const bool empty_after_stateless = !ulid::detail::default_engine_slot().has_value();
+			ulid::monotonic_generator sequence;
+			static_cast<void>(sequence.generate(fill_zero));
+			return empty_after_stateless && !ulid::detail::default_engine_slot().has_value();
+		};
+		EXPECT_TRUE(run_on_fresh_thread(generate_on_fresh_thread));
+	}
 
 	template<class Word, Word Minimum, Word Maximum, std::size_t N>
 	struct scripted_urbg{

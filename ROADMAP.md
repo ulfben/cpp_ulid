@@ -14,7 +14,7 @@ Students use the source and README together. Preserve comments that explain the 
 - [x] 4. [Add optional randomness adapters](#4-add-optional-randomness-adapters) · [PR #6](https://github.com/ulfben/cpp_ulid/pull/6)
 - [ ] 5. [Replace the default PRNG and remove the copied headers](#5-replace-the-default-prng-and-remove-the-copied-headers)
 - [ ] 6. [Build a demo against upstream cpp_prngs](#6-build-a-demo-against-upstream-cpp_prngs)
-- [ ] 7. [Fix the readable timestamp boundary](#7-fix-the-readable-timestamp-boundary)
+- [x] 7. [Fix the readable timestamp boundary](#7-fix-the-readable-timestamp-boundary) · [PR #7](https://github.com/ulfben/cpp_ulid/pull/7)
 
 ## 1. Package the library and run GoogleTest in CI
 
@@ -70,8 +70,8 @@ Keep the engine type private. Have the zero-argument methods share one `std::mt1
 
 **Checks before merge**
 
-- Verify through a deterministic test seam that the convenience methods share the stream and that a failed initialization can be retried.
-- Compile and link an installed-package consumer using `<ulid.hpp>` and a custom filler. Use the initialization test seam to verify that stateless and monotonic calls with a supplied filler leave the default engine uninitialized.
+- [x] Verify with fresh threads and a fixed seed that the convenience methods share the stream and that a failed initialization can be retried.
+- [x] Compile and link an installed-package consumer using `<ulid.hpp>` and a custom filler. Verify that stateless and monotonic calls with a supplied filler leave the default engine uninitialized.
 
 ## 6. Build a demo against upstream cpp_prngs
 
