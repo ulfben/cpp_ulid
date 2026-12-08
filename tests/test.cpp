@@ -745,12 +745,39 @@ namespace {
 		EXPECT_EQ(parsed, base);
 	}
 
+	TEST(Ulid, ReadableRoundtripLastFourDigitYear){
+		constexpr auto last_readable_ms = 253'402'300'799'999ULL;
+		const auto id = ulid_t::from_bytes(make_bytes_from_timestamp(last_readable_ms));
+		const auto readable = id.to_readable_string();
+		EXPECT_EQ(readable, "99991231T235959999Z0000000000000000");
+		EXPECT_EQ(ulid_t::from_readable_string(readable), id);
+	}
+
+	TEST(Ulid, ReadableStringRejectsFiveDigitYears){
+		constexpr auto first_five_digit_year_ms = 253'402'300'800'000ULL;
+		const auto first = ulid_t::from_bytes(make_bytes_from_timestamp(first_five_digit_year_ms));
+		const auto maximum = ulid_t::from_uint64s(0xFFFFFFFFFFFF0000ULL, 0);
+		EXPECT_THROW(static_cast<void>(first.to_readable_string()), std::out_of_range);
+		EXPECT_THROW(static_cast<void>(maximum.to_readable_string()), std::out_of_range);
+		EXPECT_FALSE(ulid_t::from_readable_string("100000101T000000000Z0000000000000000").has_value());
+		EXPECT_EQ(ulid_t::from_string(maximum.to_string()), maximum);
+	}
+
+	TEST(Ulid, ReadableParserAcceptsCrockfordAliasesAtCompileTime){
+		constexpr std::string_view readable = "19700101T000000042ZlOoIabcdefghjkmn";
+		constexpr auto parsed = ulid_t::from_readable_string(readable);
+		static_assert(noexcept(ulid_t::from_readable_string(readable)));
+		static_assert(parsed.has_value());
+		static_assert(parsed->timestamp_ms() == 42);
+		EXPECT_EQ(parsed->to_string(), "000000001A1001ABCDEFGHJKMN");
+	}
+
 	TEST(Ulid, FromReadableStringRejectsOutOfRangeFields){
 		// Helper to make a readable string with a specific "YYYYMMDDThhmmssmmmZ" and a fixed random tail.
 		auto make_readable = [](std::string prefix){
 			// prefix must be 19 chars: YYYYMMDDThhmmssmmmZ
 			EXPECT_EQ(prefix.size(), 19u);
-			return prefix + "0123456789ABCDEFG"; // 16 Crockford chars
+			return prefix + "0123456789ABCDEF"; // 16 Crockford chars
 		};
 
 		// Month 13
@@ -773,6 +800,13 @@ namespace {
 			auto r = ulid_t::from_readable_string(s);
 			EXPECT_FALSE(r.has_value());
 		}
+
+		// February 29 is valid in a leap year.
+		EXPECT_TRUE(ulid_t::from_readable_string(make_readable("20240229T000000000Z")).has_value());
+		EXPECT_FALSE(ulid_t::from_readable_string(make_readable("20250229T000000000Z")).has_value());
+
+		// Last millisecond before the Unix epoch.
+		EXPECT_FALSE(ulid_t::from_readable_string(make_readable("19691231T235959999Z")).has_value());
 
 		// Hour 24
 		{
@@ -797,7 +831,7 @@ namespace {
 
 		// Milliseconds 1000
 		{
-			std::string s = "20250101T0000001000Z0123456789ABCDEFG";
+			std::string s = "20250101T0000001000Z0123456789ABCDEF";
 			auto r = ulid_t::from_readable_string(s);
 			EXPECT_FALSE(r.has_value());
 		}
