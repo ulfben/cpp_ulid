@@ -9,7 +9,7 @@ Students use the source and README together. Preserve comments that explain the 
 - [x] Share one per-thread PRNG. [PR #1](https://github.com/ulfben/cpp_ulid/pull/1)
 - [x] Reject monotonic counter overflow. [PR #2](https://github.com/ulfben/cpp_ulid/pull/2)
 - [x] 1. [Package the library and run GoogleTest in CI](#1-package-the-library-and-run-googletest-in-ci) · [PR #3](https://github.com/ulfben/cpp_ulid/pull/3)
-- [ ] 2. [Add checked value construction and stateless generation](#2-add-checked-value-construction-and-stateless-generation)
+- [x] 2. [Add checked value construction and stateless generation](#2-add-checked-value-construction-and-stateless-generation) · [PR #4](https://github.com/ulfben/cpp_ulid/pull/4)
 - [ ] 3. [Expose a caller-owned monotonic generator](#3-expose-a-caller-owned-monotonic-generator)
 - [ ] 4. [Add optional randomness adapters](#4-add-optional-randomness-adapters)
 - [ ] 5. [Replace the default PRNG and remove the copied headers](#5-replace-the-default-prng-and-remove-the-copied-headers)
@@ -51,9 +51,9 @@ Promote the overflow fix’s internal helper to `ulid::monotonic_generator`, wit
 
 **Checks before merge**
 
-- Cover first use, carry, repeated timestamps, rollback, exhaustion, and recovery at a newer timestamp.
-- Count filler calls to verify increments use the stored suffix. Simulate a partially written candidate followed by an exception and verify the previous state still advances correctly on retry.
-- Check the copy and move restrictions at compile time and verify two instances maintain separate sequences.
+- [x] Cover first use, carry, repeated timestamps, rollback, exhaustion, and recovery at a newer timestamp.
+- [x] Count filler calls to verify increments use the stored suffix. Simulate a partially written candidate followed by an exception and verify the previous state still advances correctly on retry.
+- [x] Check the copy and move restrictions at compile time and verify two instances maintain separate sequences.
 
 ## 4. Add optional randomness adapters
 

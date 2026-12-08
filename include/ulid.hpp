@@ -62,6 +62,14 @@
 //       Throws std::overflow_error if the random field is exhausted before
 //       the clock advances beyond the last generated timestamp.
 //
+//   - monotonic_generator::generate(fill) or generate(timestamp_ms, fill)
+//       Keep your own increasing sequence. The first call and each newer
+//       timestamp use your filler. At the same timestamp or during clock
+//       rollback, the generator increments the previous random field.
+//       generate() throws for exhaustion or an invalid timestamp.
+//       try_generate() returns std::nullopt for those errors. Exceptions from
+//       the filler reach the caller in either case.
+//
 //   - ulid_t::from_string(string_view)
 //       Parse a 26-character canonical Crockford Base32 ULID.
 //       Accepts lowercase and ambiguous input; returns std::nullopt on error.
@@ -121,9 +129,9 @@ namespace ulid{
 		{ fill(bytes) } -> std::same_as<void>;
 	};
 
-	namespace detail{
-		class monotonic_generator;
+	class monotonic_generator;
 
+	namespace detail{
 		// A 1 in bit 48 would need a seventh byte. Subtract one to get
 		// the largest number that fits in the six timestamp bytes.
 		inline constexpr std::uint64_t max_timestamp_ms = (std::uint64_t{1} << 48) - 1;
@@ -154,7 +162,10 @@ namespace ulid{
 		// see: https://github.com/ulfben/cpp_prngs/ for benchmarks and more information
 
 		[[nodiscard]] static ulid_t generate(){
-			return generate_with_default_rng(current_timestamp());
+			const auto timestamp_ms = current_timestamp();
+			auto id = with_timestamp(timestamp_ms);
+			fill_with_default_rng(timestamp_ms, id.random_bytes());
+			return id;
 		}
 
 		[[nodiscard]] static ulid_t generate_monotonic();
@@ -367,7 +378,7 @@ namespace ulid{
 		constexpr auto operator<=>(const ulid_t&) const = default;
 
 	private:
-		friend class detail::monotonic_generator;
+		friend class monotonic_generator;
 
 		static constexpr char ENCODING[32] = {
 			'0','1','2','3','4','5','6','7','8','9',
@@ -394,13 +405,12 @@ namespace ulid{
 			return id;
 		}
 
-		static ulid_t generate_with_default_rng(std::uint64_t timestamp_ms) noexcept{
+		// Both default generation methods draw from the same engine on this thread.
+		static void fill_with_default_rng(std::uint64_t timestamp_ms, random_field_view bytes) noexcept{
 			static thread_local auto rng = PRNG{salted_seed(timestamp_ms)};
-			auto id = with_timestamp(timestamp_ms);
-			for(auto& b : id.random_bytes()){
+			for(auto& b : bytes){
 				b = rng.bits_as<byte>();
 			}
-			return id;
 		}
 
 		constexpr std::span<byte, 6> timestamp_bytes() noexcept{
@@ -463,6 +473,7 @@ namespace ulid{
 					++(*it);
 					return true;
 				}
+				// 0xFF rolls over to zero, so carry the 1 to the byte on the left.
 				*it = 0;
 			}
 			return false;
@@ -536,31 +547,83 @@ namespace ulid{
 
 	};
 
-	namespace detail{
-		class monotonic_generator{
-			std::optional<ulid_t> last;
+	// Each object remembers the last ID in its own sequence.
+	class monotonic_generator final{
+	public:
+		constexpr monotonic_generator() noexcept = default;
 
-		public:
-			template<class Generate>
-			[[nodiscard]] ulid_t generate(std::uint64_t ts, Generate generate_at){
-				if(!last || ts > last->timestamp_ms()){
-					last = generate_at(ts);
-					return *last;
-				}
+		// Two copies of the same counter could hand out the same next ID.
+		monotonic_generator(const monotonic_generator&) = delete;
+		monotonic_generator& operator=(const monotonic_generator&) = delete;
+		monotonic_generator(monotonic_generator&&) = delete;
+		monotonic_generator& operator=(monotonic_generator&&) = delete;
 
-				auto next = *last;
-				if(!ulid_t::increment_big_endian(next.random_bytes())){
-					throw std::overflow_error{"Monotonic ULID random field exhausted"};
-				}
+		template<random_field_source Fill>
+		[[nodiscard]] ulid_t generate(Fill&& fill){
+			return generate(ulid_t::current_timestamp(), fill);
+		}
+
+		template<random_field_source Fill>
+		[[nodiscard]] constexpr ulid_t generate(std::uint64_t timestamp_ms, Fill&& fill){
+			if(timestamp_ms > detail::max_timestamp_ms){
+				throw std::out_of_range{"Timestamp does not fit in a ULID"};
+			}
+			const auto id = try_advance(timestamp_ms, fill);
+			if(!id){
+				throw std::overflow_error{"Monotonic ULID random field exhausted"};
+			}
+			return *id;
+		}
+
+		template<random_field_source Fill>
+		[[nodiscard]] std::optional<ulid_t> try_generate(Fill&& fill)
+			noexcept(std::is_nothrow_invocable_v<Fill&, random_field_view&>){
+			const auto timestamp_ms = ulid_t::now_ms();
+			if(!timestamp_ms){
+				return std::nullopt;
+			}
+			return try_advance(*timestamp_ms, fill);
+		}
+
+		template<random_field_source Fill>
+		[[nodiscard]] constexpr std::optional<ulid_t> try_generate(std::uint64_t timestamp_ms, Fill&& fill)
+			noexcept(std::is_nothrow_invocable_v<Fill&, random_field_view&>){
+			if(timestamp_ms > detail::max_timestamp_ms){
+				return std::nullopt;
+			}
+			return try_advance(timestamp_ms, fill);
+		}
+
+	private:
+		std::optional<ulid_t> last;
+
+		template<random_field_source Fill>
+		constexpr std::optional<ulid_t> try_advance(std::uint64_t timestamp_ms, Fill& fill)
+			noexcept(std::is_nothrow_invocable_v<Fill&, random_field_view&>){
+			if(!last || timestamp_ms > last->timestamp_ms()){
+				// Finish filling the new ID before replacing the previous one.
+				const auto next = ulid_t::generate_at(timestamp_ms, fill);
 				last = next;
 				return next;
 			}
-		};
-	}
+
+			// Reuse the last timestamp if the clock stays put or moves backward.
+			// Increment a copy so overflow leaves the old suffix at all 0xFF.
+			auto next = *last;
+			if(!ulid_t::increment_big_endian(next.random_bytes())){
+				return std::nullopt;
+			}
+			last = next;
+			return next;
+		}
+	};
 
 	inline ulid_t ulid_t::generate_monotonic(){
-		static thread_local detail::monotonic_generator generator;
-		return generator.generate(current_timestamp(), generate_with_default_rng);
+		static thread_local monotonic_generator generator;
+		const auto timestamp_ms = current_timestamp();
+		return generator.generate(timestamp_ms, [timestamp_ms](random_field_view bytes) noexcept{
+			fill_with_default_rng(timestamp_ms, bytes);
+		});
 	}
 
 	inline std::ostream& operator<<(std::ostream& os, const ulid_t& id){

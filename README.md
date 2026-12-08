@@ -90,6 +90,29 @@ static_assert(id->to_string() == "000000001A0000000000000000");
 
 If you already have the ten bytes, pass them to `from_parts(timestamp_ms, bytes)`. A timestamp that does not fit in six bytes is rejected before the filler runs. `generate()` throws `std::out_of_range` for that error, and `from_parts()` and `try_generate()` return `std::nullopt`. Exceptions from your filler reach you with either generation method. If your filler is `noexcept`, then so is `try_generate()`.
 
+### Keep your own monotonic sequence
+
+Use one `ulid::monotonic_generator` for IDs you want to sort in the order you created them. It remembers the previous ID. The first call and each newer timestamp use fresh random bytes from your filler. If the timestamp stays the same or moves backward, the generator keeps the previous timestamp and adds one to the random field.
+
+Using `fill_zero` from the example above, we can see what happens when the clock goes backward:
+
+```cpp
+#include <cassert>
+
+int main() {
+    ulid::monotonic_generator sequence;
+    const auto first = sequence.generate(42, fill_zero);
+    const auto second = sequence.generate(41, fill_zero);
+
+    assert(second.timestamp_ms() == 42);
+    assert(second > first);
+}
+```
+
+Call `sequence.generate(fill)` or `sequence.try_generate(fill)` to use the system clock. If the random field reaches all ones, the next call at the same or an earlier timestamp fails. `generate()` throws `std::overflow_error`, and `try_generate()` returns `std::nullopt`. Once the clock advances, the sequence can continue. A failed call preserves the generator's previous ID. If your filler throws, its exception still reaches you.
+
+The order guarantee applies to each generator instance. If threads share an instance, guard calls with a mutex. Use `ulid_t::generate_monotonic()` for a ready-made sequence on the current thread.
+
 ## Human-readable extension:
 This library also supports a non-standard 35-character ULID variant with an embedded ISO8601 timestamp (`YYYYMMDDThhmmssmmmZ`). It preserves millisecond resolution and the same sort order as canonical ULIDs, while making the timestamp easier to inspect in logs, filenames, and debugging tools.
 
@@ -108,6 +131,12 @@ Use `to_readable_string()` and `from_readable_string()` to convert to and from t
 | `from_string(string_view) noexcept`               | `optional<ulid_t>` | Parses a 26-character Base32 ULID. Accepts lowercase and ambiguous input, returns canonical ULID or nullopt.|
 | `from_readable_string(string_view)`               | `optional<ulid_t>` | Parses the extended 35-character format (`YYYYMMDDThhmmssmmmZxxxxxxxxxxxxxxxx`). Human-readable timestamp + 16-char ULID randomness. Returns canonical ULID or `nullopt` on invalid input. |
 
+### Caller-owned monotonic generation
+
+| Method | Returns | Description |
+| ------ | ------- | ----------- |
+| `sequence.generate(fill)`, `sequence.generate(timestamp_ms, fill)` | `ulid_t` | Returns the next ID. Throws `std::out_of_range` for an invalid timestamp or `std::overflow_error` if the random field is exhausted. |
+| `sequence.try_generate(fill)`, `sequence.try_generate(timestamp_ms, fill)` | `optional<ulid_t>` | Returns `nullopt` for either error. If your filler is `noexcept`, so is the call. |
 
 ## Conversion
 | Method                                          | Returns    | Description                                          |
