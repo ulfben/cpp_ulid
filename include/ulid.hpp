@@ -24,7 +24,6 @@
 // Author: Ulf Benjaminsson
 // License: MIT
 // Repository: https://github.com/ulfben/cpp_ulid
-// Live demo: https://compiler-explorer.com/z/f9Mfebxv5
 //
 // A ULID is:
 //   - a 128-bit value
@@ -36,48 +35,59 @@
 //   - 48 bits: milliseconds since Unix epoch
 //   - 80 bits: randomness
 //
-// This header provides:
-//
-// Creation
-// --------
+// Generating a ULID
+// -----------------
 //   - ulid_t::generate()
 //       Create a ULID using the current timestamp and a per-thread PRNG.
-//       Sorted at millisecond precision; not strictly monotonic.
+//       IDs from the same millisecond can appear in either order.
 //       Throws std::out_of_range if the clock is outside the ULID range.
 //
-//   - ulid_t::generate(fill) or ulid_t::generate(timestamp_ms, fill)
-//       Supply a function that writes all ten random bytes. Pass a timestamp
-//       to generate at a specific time. Throws std::out_of_range if it won't fit.
-//       try_generate() returns std::nullopt for that error instead.
-//       Exceptions from the filler reach the caller in either case.
+//   - ulid_t::generate(fill), ulid_t::generate(timestamp_ms, fill)
+//       Use the system clock or pass a timestamp in milliseconds since the
+//       Unix epoch. Your filler receives a random_field_view and writes all
+//       ten random bytes. An invalid timestamp throws std::out_of_range.
 //
+//   - ulid_t::try_generate(fill), ulid_t::try_generate(timestamp_ms, fill)
+//       Use the same inputs and get std::nullopt for an invalid timestamp.
+//
+// Monotonic generation
+// --------------------
+//   - ulid_t::generate_monotonic()
+//       Use the system clock and keep an increasing sequence on this
+//       thread. Shares the per-thread PRNG with ulid_t::generate().
+//
+//   - monotonic_generator
+//       Keep an increasing sequence in an object you own. Pass a filler to
+//       generate(fill) or try_generate(fill), with an optional explicit
+//       timestamp as the first argument. The first call and each newer
+//       timestamp use the filler. If the clock stays put or goes backward,
+//       keep the previous timestamp and add one to its random field.
+//       Each object owns its counter and cannot be copied or moved.
+//
+// The throwing monotonic methods report an invalid timestamp with
+// std::out_of_range and an exhausted random field with std::overflow_error.
+// The field is exhausted if every byte is 0xFF and time has not advanced.
+// monotonic_generator::try_generate() returns std::nullopt for those errors.
+// After a failure, the generator still remembers the last ID it handed out.
+//
+// All generation methods that take a filler pass its exceptions to the
+// caller. A noexcept filler also makes try_generate() noexcept. Pass a
+// timestamp and a constexpr filler to generate at compile time.
+//
+// Constructing and parsing ULIDs
+// ------------------------------
 //   - ulid_t::from_parts(timestamp_ms, randomness)
 //       Build a ULID from a timestamp and ten bytes you already have.
-//       Returns std::nullopt if the timestamp won't fit.
-//
-//   - ulid_t::generate_monotonic()
-//       Per-thread monotonic ULID generator. Ensures lexicographically
-//       increasing values within a thread, even with clock rollback or
-//       multiple IDs within the same millisecond.
-//       Throws std::overflow_error if the random field is exhausted before
-//       the clock advances beyond the last generated timestamp.
-//
-//   - monotonic_generator::generate(fill) or generate(timestamp_ms, fill)
-//       Keep your own increasing sequence. The first call and each newer
-//       timestamp use your filler. At the same timestamp or during clock
-//       rollback, the generator increments the previous random field.
-//       generate() throws for exhaustion or an invalid timestamp.
-//       try_generate() returns std::nullopt for those errors. Exceptions from
-//       the filler reach the caller in either case.
+//       Returns std::nullopt if the timestamp won't fit in six bytes.
 //
 //   - ulid_t::from_string(string_view)
 //       Parse a 26-character canonical Crockford Base32 ULID.
 //       Accepts lowercase and ambiguous input; returns std::nullopt on error.
 //
 //   - ulid_t::from_readable_string(string_view)
-//       Parse the non-standard 35-character human-readable form
+//       Parse the 35-character human-readable form with a four-digit year
 //       "YYYYMMDDThhmmssmmmZxxxxxxxxxxxxxxxx".
-//       Preserves millisecond precision and lexical sort order.
+//       Returns std::nullopt on an invalid timestamp or suffix.
 //
 //   - ulid_t::from_bytes(span<const byte,16>)
 //       Construct a ULID directly from its 16-byte big-endian form.
@@ -87,11 +97,12 @@
 //
 // Conversion
 // ----------
-//   - ulid_t::to_string() const
+//   - ulid_t::to_string(), explicit conversion to std::string, operator<<
 //       Encode as canonical 26-character Crockford Base32.
 //
 //   - ulid_t::to_readable_string() const
-//       Produce the 35-character form with embedded ISO8601 timestamp.
+//       Show the UTC date and time followed by the same random suffix.
+//       Use the 35-character readable form for dates with four-digit years.
 //
 //   - ulid_t::to_bytes() const
 //       Return the 16 bytes in big-endian order.
@@ -108,13 +119,11 @@
 // Ordering
 // --------
 //   - operator<=>, operator==
-//       Strongly ordered across the full 128-bit value.
+//       Compare all 16 bytes, starting with the timestamp.
 //
 // Notes
 // -----
 //   - Uses RomuDuoJr by default, but the PRNG backend is pluggable.
-//   - Pass an explicit timestamp and a constexpr filler to generate a ULID
-//     at compile time.
 //
 // Many thanks to Marius Bancila for inspiration:
 //   https://mariusbancila.ro/blog/2025/11/27/universally-unique-lexicographically-sortable-identifiers-ulids/
@@ -351,8 +360,8 @@ namespace ulid{
 		// It rewrites the ULID timestamp: the first 10 Base32 chars are replaced with
 		// a 19-character UTC datetime in compact ISO8601 form (YYYYMMDDThhmmssmmmZ).
 		// The random 16-character suffix is preserved unchanged.
-		// The result is a 35 character string with human readable timestamp. It retains 
-		// millisecond precision and is lexicographically sortable in the same way as a normal ULID.	
+		// With a four-digit year, the result has 35 characters, keeps millisecond
+		// precision, and sorts in the same order as the canonical ULID.
 		[[nodiscard]] std::string to_readable_string() const{
 			using namespace std::chrono;
 			using sys_ms = std::chrono::sys_time<std::chrono::milliseconds>;
