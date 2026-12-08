@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <optional>
 #include <ostream>
+#include <random>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -74,6 +75,18 @@
 // caller. A noexcept filler also makes try_generate() noexcept. Pass a
 // timestamp and a constexpr filler to generate at compile time.
 //
+// Adapting a random source
+// ------------------------
+//   - from_byte_source(next_byte)
+//       Fill the random field by calling a byte-returning function ten times.
+//
+//   - from_urbg(engine)
+//       Fill the field from a uniform random bit generator. The engine's
+//       output range must have a power-of-two number of values and at least
+//       256 values. One draw can supply several bytes.
+//
+// Both adapters borrow the source. Keep it alive while using the filler.
+//
 // Constructing and parsing ULIDs
 // ------------------------------
 //   - ulid_t::from_parts(timestamp_ms, randomness)
@@ -138,9 +151,38 @@ namespace ulid{
 		{ fill(bytes) } -> std::same_as<void>;
 	};
 
+	template<class NextByte>
+		requires requires(NextByte& next_byte){
+			{ next_byte() } -> std::same_as<std::uint8_t>;
+		}
+	[[nodiscard]] constexpr auto from_byte_source(NextByte& next_byte) noexcept{
+		return [&next_byte](random_field_view bytes) constexpr noexcept(noexcept(next_byte())){
+			for(auto& byte : bytes){
+				byte = next_byte();
+			}
+		};
+	}
+
 	class monotonic_generator;
 
 	namespace detail{
+		template<std::uniform_random_bit_generator Rng>
+		constexpr int urbg_bit_width() noexcept{
+			// Shift the range down to start at zero. If it has 2^n values,
+			// its largest offset is n ones in binary. Count those ones at
+			// compile time. Any bits left over mean the range is uneven.
+			auto largest_offset = Rng::max() - Rng::min();
+			int bits = 0;
+			while((largest_offset & 1) != 0){
+				++bits;
+				largest_offset >>= 1;
+			}
+			return largest_offset == 0 ? bits : 0;
+		}
+
+		template<class Rng>
+		concept byte_range_urbg = std::uniform_random_bit_generator<Rng> && (urbg_bit_width<Rng>() >= 8);
+
 		// A 1 in bit 48 would need a seventh byte. Subtract one to get
 		// the largest number that fits in the six timestamp bytes.
 		inline constexpr std::uint64_t max_timestamp_ms = (std::uint64_t{1} << 48) - 1;
@@ -159,6 +201,26 @@ namespace ulid{
 			}
 			return static_cast<std::uint64_t>(ms);
 		}
+	}
+
+	template<detail::byte_range_urbg Rng>
+	[[nodiscard]] constexpr auto from_urbg(Rng& engine) noexcept{
+		return [&engine](random_field_view bytes) constexpr noexcept(noexcept(engine())){
+			constexpr auto minimum = Rng::min();
+			constexpr int bits_per_draw = detail::urbg_bit_width<Rng>();
+			std::size_t written = 0;
+			while(written < bytes.size()){
+				const auto value = engine() - minimum;
+				int remaining_bits = bits_per_draw;
+				while(remaining_bits >= 8 && written < bytes.size()){
+					// Take the next byte from the high end. Shift it to the
+					// bottom, then use 0xFF to keep just those eight bits.
+					remaining_bits -= 8;
+					bytes[written] = static_cast<std::uint8_t>((value >> remaining_bits) & 0xFF);
+					++written;
+				}
+			}
+		};
 	}
 
 	class ulid_t final{
@@ -258,10 +320,8 @@ namespace ulid{
 			if((acc[2] & 0x3u) != 0){
 				return std::nullopt;
 			}
-			ulid_t ulid{};
-			write_big_endian<8>(acc[1], ulid.high_bytes()); // high bits are in acc[1] (bits 64..127)
-			write_big_endian<8>(acc[0], ulid.low_bytes()); // low bits are in acc[0] (bits 0..63)
-			return ulid;
+			// acc[1] holds the high half (bits 64..127), acc[0] the low half (bits 0..63).
+			return from_uint64s(acc[1], acc[0]);
 		}
 
 		// Note: from_readable_string() is an extension and not part of the ULID standard.

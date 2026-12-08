@@ -5,6 +5,7 @@
 #include <chrono>
 #include <compare>
 #include <gtest/gtest.h>
+#include <limits>
 #include <random>
 #include <set>
 #include <stdexcept>
@@ -158,6 +159,111 @@ namespace {
 	constexpr auto fixed_id = ulid_t::try_generate(42, fill_zero);
 	static_assert(fixed_id.has_value());
 	static_assert(fixed_id->to_string() == "000000001A0000000000000000");
+
+	template<class Word, Word Minimum, Word Maximum, std::size_t N>
+	struct scripted_urbg{
+		std::array<Word, N> values;
+		std::size_t draws = 0;
+
+		static constexpr Word min() noexcept{ return Minimum; }
+		static constexpr Word max() noexcept{ return Maximum; }
+
+		constexpr Word operator()() noexcept{
+			const auto index = draws++;
+			return index < values.size() ? values[index] : Minimum;
+		}
+	};
+
+	template<class Source>
+	concept has_urbg_adapter = requires(Source& source){ ulid::from_urbg(source); };
+
+	static_assert(has_urbg_adapter<std::mt19937>);
+	static_assert(has_urbg_adapter<std::mt19937_64>);
+	static_assert(!has_urbg_adapter<std::minstd_rand>);
+	static_assert(!has_urbg_adapter<scripted_urbg<std::uint8_t, 0, 0x7F, 1>>);
+	static_assert(!has_urbg_adapter<scripted_urbg<std::uint16_t, 0, 0x100, 1>>);
+
+	static_assert([]{
+		std::uint8_t next = 0;
+		auto next_byte = [&next]() noexcept{ return next++; };
+		const auto fill = ulid::from_byte_source(next_byte);
+		const auto id = ulid_t::try_generate(42, fill);
+		return id && id->as_bytes().back() == 9 && next == 10;
+	}());
+
+	static_assert([]{
+		scripted_urbg<std::uint64_t, 0, std::numeric_limits<std::uint64_t>::max(), 2> engine{
+			{0x0102'0304'0506'0708, 0x090A'BEEF'CAFE'1234}
+		};
+		const auto fill = ulid::from_urbg(engine);
+		const auto id = ulid_t::try_generate(42, fill);
+		return id && id->as_bytes().back() == 10 && engine.draws == 2;
+	}());
+
+	TEST(Ulid, ByteSourceAdapterBorrowsAndAdvancesItsSource){
+		std::uint8_t next = 0;
+		auto next_byte = [&next]() noexcept{ return next++; };
+		const auto fill = ulid::from_byte_source(next_byte);
+		static_assert(noexcept(ulid_t::try_generate(42, fill)));
+		const auto first = ulid_t::generate(42, fill);
+		const auto second = ulid_t::generate(42, fill);
+		constexpr std::array<ulid_t::byte, 10> first_bytes{0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+		constexpr std::array<ulid_t::byte, 10> second_bytes{10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
+		EXPECT_TRUE(std::ranges::equal(first.as_bytes().last<10>(), first_bytes));
+		EXPECT_TRUE(std::ranges::equal(second.as_bytes().last<10>(), second_bytes));
+		EXPECT_EQ(next, 20);
+	}
+
+	TEST(Ulid, UrbgAdapterPacksTenBytesInTwo64BitDraws){
+		scripted_urbg<std::uint64_t, 0, std::numeric_limits<std::uint64_t>::max(), 2> engine{
+			{0x0102'0304'0506'0708, 0x090A'BEEF'CAFE'1234}
+		};
+		const auto fill = ulid::from_urbg(engine);
+		static_assert(noexcept(ulid_t::try_generate(42, fill)));
+		const auto id = ulid_t::generate(42, fill);
+		constexpr std::array<ulid_t::byte, 10> expected{1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+		EXPECT_TRUE(std::ranges::equal(id.as_bytes().last<10>(), expected));
+		EXPECT_EQ(engine.draws, 2u);
+	}
+
+	TEST(Ulid, UrbgAdapterUsesTheRangeRatherThanTheResultTypeWidth){
+		// Like std::mt19937 on some platforms, this engine stores a
+		// 32-bit result in a wider integer type.
+		scripted_urbg<std::uint64_t, 0, 0xFFFF'FFFF, 3> engine{
+			{0x0102'0304, 0x0506'0708, 0x090A'BEEF}
+		};
+		const auto id = ulid_t::generate(42, ulid::from_urbg(engine));
+		constexpr std::array<ulid_t::byte, 10> expected{1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+		EXPECT_TRUE(std::ranges::equal(id.as_bytes().last<10>(), expected));
+		EXPECT_EQ(engine.draws, 3u);
+	}
+
+	TEST(Ulid, UrbgAdapterSubtractsTheMinimumAndDropsPartialBytes){
+		// After subtracting 0x100, each 12-bit draw has a top byte
+		// from 1 to 10 and four extra 1 bits below it.
+		scripted_urbg<std::uint16_t, 0x100, 0x10FF, 10> engine{
+			{0x11F, 0x12F, 0x13F, 0x14F, 0x15F, 0x16F, 0x17F, 0x18F, 0x19F, 0x1AF}
+		};
+		const auto id = ulid_t::generate(42, ulid::from_urbg(engine));
+		constexpr std::array<ulid_t::byte, 10> expected{1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+		EXPECT_TRUE(std::ranges::equal(id.as_bytes().last<10>(), expected));
+		EXPECT_EQ(engine.draws, 10u);
+	}
+
+	TEST(Ulid, RandomnessAdaptersPropagateSourceExceptions){
+		struct throwing_urbg{
+			static constexpr unsigned min(){ return 0; }
+			static constexpr unsigned max(){ return 255; }
+			unsigned operator()(){ throw std::runtime_error{"Engine failed"}; }
+		} engine;
+		auto next_byte = []() -> std::uint8_t{ throw std::runtime_error{"Byte source failed"}; };
+		const auto fill_from_byte = ulid::from_byte_source(next_byte);
+		const auto fill_from_engine = ulid::from_urbg(engine);
+		static_assert(!noexcept(ulid_t::try_generate(42, fill_from_byte)));
+		static_assert(!noexcept(ulid_t::try_generate(42, fill_from_engine)));
+		EXPECT_THROW(static_cast<void>(ulid_t::try_generate(42, fill_from_byte)), std::runtime_error);
+		EXPECT_THROW(static_cast<void>(ulid_t::try_generate(42, fill_from_engine)), std::runtime_error);
+	}
 
 	static_assert(!std::is_copy_constructible_v<ulid::monotonic_generator>);
 	static_assert(!std::is_copy_assignable_v<ulid::monotonic_generator>);
