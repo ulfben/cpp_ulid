@@ -10,34 +10,7 @@ Provides fast generation, optional per-thread monotonicity, canonical [Crockford
 
 It comes with an extensive test suite validating correctness, encoding/decoding, monotonicity, and spec compliance. 
 
-## Add cpp_ulid to your project
-
-For a manual setup, copy `include/ulid.hpp` into your project and add its directory to your compiler's include paths. Include `<ulid.hpp>`.
-
-With CMake 3.24 or newer, add the checkout as a subdirectory:
-
-```cmake
-add_subdirectory(path/to/cpp_ulid)
-target_link_libraries(my_app PRIVATE cpp_ulid::cpp_ulid)
-```
-
-Or install the headers and CMake package to a prefix:
-
-```sh
-cmake -S . -B out/package
-cmake --install out/package --prefix out/install
-```
-
-Point your application's `CMAKE_PREFIX_PATH` at that prefix and use:
-
-```cmake
-find_package(cpp_ulid CONFIG REQUIRED)
-target_link_libraries(my_app PRIVATE cpp_ulid::cpp_ulid)
-```
-
-The target requests C++23. GoogleTest is fetched when the test build is enabled.
-
-### What are ULIDs?
+## What are ULIDs?
 
 A [ULID](https://github.com/ulid/spec) is a 128-bit value with the following properties:
 
@@ -67,11 +40,20 @@ if(parsed) {
 }
 ```
 
-The no-argument methods share one `std::mt19937_64` per thread. The engine is seeded from `std::random_device` when one of those methods first needs random bytes on that thread. If seeding fails, the exception reaches the caller. A caller-supplied filler provides its own bytes without initializing the default engine.
+The no-argument methods share one `std::mt19937_64` per thread. The engine is seeded from `std::random_device` when one of those methods first needs random bytes on that thread. If seeding fails, the exception reaches the caller.
 
 ### Supply your own random bytes
 
-The first six bytes of a ULID hold the timestamp. The last ten hold randomness. Pass a function that fills those ten bytes to use your own random number generator. You can also pass a timestamp in milliseconds since the Unix epoch, which makes the result repeatable when the filler is repeatable.
+```text
++-----------------------+-------------------------------------+
+| Timestamp             | Random bytes                        |
+| 6 bytes (48 bits)     | 10 bytes (80 bits)                  |
++-----------------------+-------------------------------------+
+```
+
+To use your own random number generator, pass a function that fills the last ten bytes. With your filler, `cpp_ulid` skips both initializing its default Mersenne Twister (`std::mt19937_64`) and calling `std::random_device` to seed it.
+
+You can also pass a timestamp in milliseconds since the Unix epoch. Using the same timestamp and random bytes gives you the same ULID.
 
 ```cpp
 #include <ulid.hpp>
@@ -107,8 +89,6 @@ int main() {
 ```
 
 If you already have a callable that returns one `std::uint8_t` at a time, use `ulid::from_byte_source(next_byte)`. It calls your source ten times per fill. Both adapters borrow their source, so keep the engine or callable alive while using the filler. You can pass either filler to `ulid_t` or to a `monotonic_generator`.
-
-If you previously used the bundled `ulid_t::PRNG` alias, declare your engine in your application and pass it through an adapter or a filler. The alias and its bundled headers have been removed.
 
 ### Keep your own monotonic sequence
 
@@ -186,7 +166,7 @@ The readable parser can also run at compile time. It checks the calendar date an
 | Method                                          | Returns    | Description                                          |
 | ----------------------------------------------- | ---------- | ---------------------------------------------------- |
 | `to_string() const`                      | `string`   | 26-character canonical uppercase Crockford Base32 representation. |
-| `to_readable_string() const`                      | `string`   | 35-character representation for UTC years 1970 through 9999. Throws `std::out_of_range` for later timestamps. |
+| `to_readable_string() const`                      | `string`   | Produces a 35-character human-readable ULID for logs and filenames. It starts with a UTC timestamp (`YYYYMMDDThhmmssmmmZ`, for example `20250102T030405678Z`), followed by 16 Base32 characters. Throws `std::out_of_range` for UTC years after 9999. |
 | `explicit operator string() const`              | `string`   | Same as `to_string()`.                               |
 | `to_bytes() const noexcept`      | `array<byte,16>`    | Raw bytes in big-endian layout.                      |
 | `as_bytes() const noexcept` | `span<const byte,16>`     | Borrow internal bytes.                               |
@@ -199,6 +179,33 @@ The readable parser can also run at compile time. It checks the calendar date an
 | `<=>`        | Strong ordering across entire 128-bit value. |
 | `==`         | Structural equality.                         |
 | `operator<<` | Streams the canonical ULID string.           |
+
+## Installation
+
+For a manual setup, copy `include/ulid.hpp` into your project and add its directory to your compiler's include paths. Include `<ulid.hpp>`.
+
+With CMake 3.24 or newer, add the checkout as a subdirectory:
+
+```cmake
+add_subdirectory(path/to/cpp_ulid)
+target_link_libraries(my_app PRIVATE cpp_ulid::cpp_ulid)
+```
+
+Or install the headers and CMake package to a prefix:
+
+```sh
+cmake -S . -B out/package
+cmake --install out/package --prefix out/install
+```
+
+Point your application's `CMAKE_PREFIX_PATH` at that prefix and use:
+
+```cmake
+find_package(cpp_ulid CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE cpp_ulid::cpp_ulid)
+```
+
+The target requests C++23. GoogleTest is fetched when the test build is enabled.
 
 ## Tests
 
