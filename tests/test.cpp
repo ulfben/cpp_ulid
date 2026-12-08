@@ -1,5 +1,4 @@
-#pragma once
-#include "ulid.hpp"
+#include <ulid.hpp>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -463,7 +462,7 @@ namespace {
 	}
 
 	TEST(Ulid, FromReadableStringRejectsOutOfRangeFields){
-		// Helper to make a readable string with a specific "YYYYMMDDThhmmssmmmZ"´and a fixed random tail.
+		// Helper to make a readable string with a specific "YYYYMMDDThhmmssmmmZ" and a fixed random tail.
 		auto make_readable = [](std::string prefix){
 			// prefix must be 19 chars: YYYYMMDDThhmmssmmmZ
 			EXPECT_EQ(prefix.size(), 19u);

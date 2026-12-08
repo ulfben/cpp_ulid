@@ -1,5 +1,7 @@
 # cpp_ulid
 
+[![C++ CI](https://github.com/ulfben/cpp_ulid/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ulfben/cpp_ulid/actions/workflows/ci.yml)
+
 A small, header-only C++ library for generating, parsing, and manipulating [ULIDs](https://github.com/ulid/spec) (Universally Unique Lexicographically Sortable Identifiers).
 
 Provides fast generation, optional per-thread monotonicity, canonical [Crockford Base32 encoding](https://www.crockford.com/base32.html), and a compact, modern API. This implementation is written in standard C++23 with no external dependencies beyond the standard library (the PRNG backend is pluggable).
@@ -7,6 +9,33 @@ Provides fast generation, optional per-thread monotonicity, canonical [Crockford
 It comes with an extensive test suite validating correctness, encoding/decoding, monotonicity, and spec compliance. 
 
 [Try it on Compiler Explorer](https://compiler-explorer.com/z/f9Mfebxv5)!
+
+## Add cpp_ulid to your project
+
+For a manual setup, copy the `include/` tree into your project and add it to your compiler's include paths. Include `<ulid.hpp>`.
+
+With CMake 3.24 or newer, add the checkout as a subdirectory:
+
+```cmake
+add_subdirectory(path/to/cpp_ulid)
+target_link_libraries(my_app PRIVATE cpp_ulid::cpp_ulid)
+```
+
+Or install the headers and CMake package to a prefix:
+
+```sh
+cmake -S . -B out/package
+cmake --install out/package --prefix out/install
+```
+
+Point your application's `CMAKE_PREFIX_PATH` at that prefix and use:
+
+```cmake
+find_package(cpp_ulid CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE cpp_ulid::cpp_ulid)
+```
+
+The target requests C++23. GoogleTest is fetched when the test build is enabled.
 
 ### What are ULIDs?
 
@@ -23,7 +52,7 @@ Great for: filenames, database keys, logs, ordering events in time, and distribu
 ## Usage
 
 ```cpp
-#include "ulid.hpp"
+#include <ulid.hpp>
 
 using ulid::ulid_t;
 
@@ -74,7 +103,7 @@ Use `to_readable_string()` and `from_readable_string()` to convert to and from t
 
 ## Tests
 
-The repository ships with test.cpp, a comprehensive correctness suite based on Google Test, covering:
+The [GoogleTest suite](tests/test.cpp) covers:
 
 - Roundtrip generation and parsing
 - Monotonic ordering 
@@ -82,19 +111,18 @@ The repository ships with test.cpp, a comprehensive correctness suite based on G
 - Spec example roundtrips
 - Timestamp and byte-level correctness
 
-To run the tests locally, open `cpp_ulid.slnx` in Visual Studio and restore NuGet packages for the solution before building. The test project uses the MSVC C++ toolset and Windows SDK 10.0.26100.0. The GoogleTest package is declared in `packages.config` and downloaded during restore.
+In Visual Studio, use **Open a local folder** or **Open Folder** to open the repository. Select the **Developer tests** preset, build, and run or debug individual tests in **Test Explorer**.
 
-From a Visual Studio Developer PowerShell, you can restore, build, and run the x64 Debug tests:
+From a terminal with CMake, Ninja, and a C++ compiler, use the same preset. On Windows, run from a Visual Studio Developer PowerShell.
 
-```powershell
-msbuild cpp_ulid.slnx -restore -p:RestorePackagesConfig=true -p:Configuration=Debug -p:Platform=x64
-.\x64\Debug\cpp_ulid.exe
+```sh
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset dev
 ```
 
-You can [run all tests on compiler-explorer](https://compiler-explorer.com/z/f9Mfebxv5).
+GitHub Actions runs the suite on Windows with MSVC and on Linux with ASan and UBSan. To enable the same instrumentation in a local Linux test build, configure with `-DCPP_ULID_BUILD_TESTS=ON -DCPP_ULID_ENABLE_SANITIZERS=ON`.
 
-## Dependencies
-Optional PRNG dependency: https://github.com/ulfben/cpp_prngs/
-If you want a different generator, customize:
+## Roadmap
 
-`using PRNG = rnd::Random<RomuDuoJr>;`
+See [ROADMAP.md](ROADMAP.md) for the next pull requests and their test checklists.
