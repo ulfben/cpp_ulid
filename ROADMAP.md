@@ -2,11 +2,13 @@
 
 Package `cpp_ulid` as a single-header C++23 library, then add caller-supplied randomness and caller-owned monotonic sequences. Keep both caller-managed and one-line generation in `<ulid.hpp>`. Use upstream `cpp_prngs` in an optional example.
 
+Students use the source and README together. Preserve comments that explain the implementation, and use plain language to explain new shifts, masks, and carries. End substantially AI-generated PR descriptions with a “Written by” line naming the model that did the primary work.
+
 ## Progress
 
 - [x] Share one per-thread PRNG. [PR #1](https://github.com/ulfben/cpp_ulid/pull/1)
 - [x] Reject monotonic counter overflow. [PR #2](https://github.com/ulfben/cpp_ulid/pull/2)
-- [ ] 1. [Package the library and run GoogleTest in CI](#1-package-the-library-and-run-googletest-in-ci) · [PR #3](https://github.com/ulfben/cpp_ulid/pull/3)
+- [x] 1. [Package the library and run GoogleTest in CI](#1-package-the-library-and-run-googletest-in-ci) · [PR #3](https://github.com/ulfben/cpp_ulid/pull/3)
 - [ ] 2. [Add checked value construction and stateless generation](#2-add-checked-value-construction-and-stateless-generation)
 - [ ] 3. [Expose a caller-owned monotonic generator](#3-expose-a-caller-owned-monotonic-generator)
 - [ ] 4. [Add optional randomness adapters](#4-add-optional-randomness-adapters)
@@ -26,7 +28,7 @@ Run the Linux test job with AddressSanitizer (ASan) and UndefinedBehaviorSanitiz
 
 - [x] Run all 34 tests on MSVC x64 in Debug and Release, and under ASan and UBSan on Linux.
 - [x] Open the CMake folder in Visual Studio and verify the configured developer build through CTest.
-- [ ] Confirm individual tests appear in Visual Studio Test Explorer and debug one test from there.
+- [x] Confirm individual tests appear in Visual Studio Test Explorer and debug one test from there.
 - [x] Build a separate consumer through `add_subdirectory()` and again against a relocated install through `find_package()`, with dependency fetching disabled.
 
 ## 2. Add checked value construction and stateless generation
@@ -37,9 +39,9 @@ Add `from_parts(timestamp_ms, bytes)` and an overload that accepts a callable fi
 
 **Checks before merge**
 
-- Test timestamp zero, the 48-bit maximum, one past the maximum, and a simulated pre-epoch clock including a negative sub-millisecond value.
-- Verify valid input invokes the filler once, invalid input skips it, and an exception from it reaches the caller.
-- Use `static_assert` to cover conditional `noexcept` and verify the full canonical representation `000000001A0000000000000000` for timestamp `42` with an all-zero suffix.
+- [x] Test timestamp zero, the 48-bit maximum, one past the maximum, and a simulated pre-epoch clock including a negative sub-millisecond value.
+- [x] Verify valid input invokes the filler once, invalid input skips it, and an exception from it reaches the caller.
+- [x] Use `static_assert` to cover conditional `noexcept` and verify the full canonical representation `000000001A0000000000000000` for timestamp `42` with an all-zero suffix.
 
 ## 3. Expose a caller-owned monotonic generator
 
@@ -64,7 +66,7 @@ Add `from_byte_source()` and `from_urbg()` as optional helpers in `<ulid.hpp>`. 
 
 ## 5. Replace the default PRNG and remove the copied headers
 
-Keep the engine type private. Have the zero-argument methods share one `std::mt19937_64` per thread, initialized on the first default generation call in that thread. Seed it with multiple `std::random_device` draws via `std::seed_seq` and propagate entropy initialization errors. The caller-supplied overloads use the supplied filler directly. Remove `ulid_t::PRNG` and the copied `random.hpp` and `romuduojr.hpp`. Document that zero-argument `generate()` can now throw and show the caller-supplied path.
+Keep the engine type private. Have the zero-argument methods share one `std::mt19937_64` per thread, initialized on the first default generation call in that thread. Seed it with multiple `std::random_device` draws via `std::seed_seq` and propagate entropy initialization errors. The caller-supplied overloads use the supplied filler directly. Remove `ulid_t::PRNG` and the copied `random.hpp` and `romuduojr.hpp`. Document the seeding error and show the caller-supplied path.
 
 **Checks before merge**
 

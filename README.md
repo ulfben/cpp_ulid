@@ -4,6 +4,8 @@
 
 A small, header-only C++ library for generating, parsing, and manipulating [ULIDs](https://github.com/ulid/spec) (Universally Unique Lexicographically Sortable Identifiers).
 
+The [source header](include/ulid.hpp) is also teaching material. It walks through the byte layout, big-endian packing, and Crockford Base32 encoding.
+
 Provides fast generation, optional per-thread monotonicity, canonical [Crockford Base32 encoding](https://www.crockford.com/base32.html), and a compact, modern API. This implementation is written in standard C++23 with no external dependencies beyond the standard library (the PRNG backend is pluggable).
 
 It comes with an extensive test suite validating correctness, encoding/decoding, monotonicity, and spec compliance. 
@@ -67,6 +69,27 @@ if(parsed) {
 }
 ```
 
+### Supply your own random bytes
+
+The first six bytes of a ULID hold the timestamp. The last ten hold randomness. Pass a function that fills those ten bytes to use your own random number generator. You can also pass a timestamp in milliseconds since the Unix epoch, which makes the result repeatable when the filler is repeatable.
+
+```cpp
+#include <ulid.hpp>
+
+// A fixed suffix is useful in tests. For generated IDs, supply random bytes.
+constexpr auto fill_zero = [](ulid::random_field_view bytes) noexcept {
+    for (auto& byte : bytes) {
+        byte = 0;
+    }
+};
+
+constexpr auto id = ulid::ulid_t::try_generate(42, fill_zero);
+static_assert(id.has_value());
+static_assert(id->to_string() == "000000001A0000000000000000");
+```
+
+If you already have the ten bytes, pass them to `from_parts(timestamp_ms, bytes)`. A timestamp that does not fit in six bytes is rejected before the filler runs. `generate()` throws `std::out_of_range` for that error, and `from_parts()` and `try_generate()` return `std::nullopt`. Exceptions from your filler reach you with either generation method. If your filler is `noexcept`, then so is `try_generate()`.
+
 ## Human-readable extension:
 This library also supports a non-standard 35-character ULID variant with an embedded ISO8601 timestamp (`YYYYMMDDThhmmssmmmZ`). It preserves millisecond resolution and the same sort order as canonical ULIDs, while making the timestamp easier to inspect in logs, filenames, and debugging tools.
 
@@ -75,8 +98,11 @@ Use `to_readable_string()` and `from_readable_string()` to convert to and from t
 ## Creation
 | Function                                          | Returns            | Description                                                                                                                                  |
 | ------------------------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `generate() noexcept`                             | `ulid_t`           | Generates a ULID using current timestamp and a per-thread PRNG. Millisecond-sorted but not strictly monotonic.                              |
-| `generate_monotonic()`                            | `ulid_t`           | Produces a strictly increasing sequence per thread, including during clock rollback. Throws `std::overflow_error` if the 80-bit random field is exhausted before the clock advances past the last generated timestamp. |
+| `generate()`                                     | `ulid_t`           | Uses the system clock and a per-thread PRNG. IDs from the same millisecond can appear in either order. Throws `std::out_of_range` for an invalid clock. |
+| `generate(fill)`, `generate(timestamp_ms, fill)`    | `ulid_t`           | Uses your filler. Throws `std::out_of_range` for an invalid timestamp. |
+| `try_generate(fill)`, `try_generate(timestamp_ms, fill)` | `optional<ulid_t>` | Uses your filler. Returns `nullopt` for an invalid timestamp. The explicit-timestamp overload can run at compile time. |
+| `from_parts(timestamp_ms, bytes) noexcept`          | `optional<ulid_t>` | Constructs a ULID from a timestamp and ten bytes. Returns `nullopt` for an invalid timestamp. |
+| `generate_monotonic()`                            | `ulid_t`           | Produces a strictly increasing sequence per thread, including during clock rollback. Throws `std::out_of_range` for an invalid clock or `std::overflow_error` when the random field is exhausted. |
 | `from_bytes(span<const byte,16>) noexcept`        | `ulid_t`           | Constructs from 16 raw bytes.                                                                                                                |                                                                                                            |
 | `from_uint64s(uint64_t hi, uint64_t lo) noexcept` | `ulid_t` | Constructs a ULID from a 128-bit big-endian value split into high and low 64-bit words. |
 | `from_string(string_view) noexcept`               | `optional<ulid_t>` | Parses a 26-character Base32 ULID. Accepts lowercase and ambiguous input, returns canonical ULID or nullopt.|
