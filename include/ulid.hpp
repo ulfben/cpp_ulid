@@ -1,8 +1,9 @@
 #pragma once
-#include "random.hpp" //grab from: https://github.com/ulfben/cpp_prngs/
-#include "romuduojr.hpp" //grab from: https://github.com/ulfben/cpp_prngs/
+#include "ulid/detail/random.hpp" // from https://github.com/ulfben/cpp_prngs/
+#include "ulid/detail/romuduojr.hpp" // from https://github.com/ulfben/cpp_prngs/
 #include <array>
 #include <chrono>
+#include <compare>
 #include <cstdint>
 #include <optional>
 #include <ostream>
@@ -10,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <format>
 #include <charconv>
 

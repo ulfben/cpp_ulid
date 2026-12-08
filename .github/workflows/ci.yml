@@ -1,0 +1,60 @@
+name: C++ CI
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows MSVC ${{ matrix.config }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [Debug, Release]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Configure
+        run: cmake -S . -B out/ci -A x64 -DCPP_ULID_BUILD_TESTS=ON
+      - name: Build
+        run: cmake --build out/ci --config ${{ matrix.config }} --parallel
+      - name: Run GoogleTest
+        run: ctest --test-dir out/ci -C ${{ matrix.config }} --output-on-failure --no-tests=error
+
+  linux:
+    name: Linux ASan and UBSan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Configure
+        run: >-
+          cmake -S . -B out/ci -DCMAKE_BUILD_TYPE=Debug
+          -DCPP_ULID_BUILD_TESTS=ON -DCPP_ULID_ENABLE_SANITIZERS=ON
+      - name: Build
+        run: cmake --build out/ci --parallel
+      - name: Run GoogleTest with ASan and UBSan
+        run: ctest --test-dir out/ci --output-on-failure --no-tests=error
+      - name: Run source and installed package consumers
+        run: |
+          cmake -S tests/consumer -B out/consumer-source "-DCPP_ULID_SOURCE_DIR=$PWD"
+          cmake --build out/consumer-source --parallel
+          ctest --test-dir out/consumer-source --output-on-failure --no-tests=error
+
+          cmake --install out/ci --prefix "$PWD/out/prefix"
+          mv out/prefix out/relocated
+          cmake -S tests/consumer -B out/consumer-install "-DCMAKE_PREFIX_PATH=$PWD/out/relocated"
+          cmake --build out/consumer-install --parallel
+          ctest --test-dir out/consumer-install --output-on-failure --no-tests=error
