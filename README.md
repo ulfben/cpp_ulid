@@ -10,8 +10,6 @@ Provides fast generation, optional per-thread monotonicity, canonical [Crockford
 
 It comes with an extensive test suite validating correctness, encoding/decoding, monotonicity, and spec compliance. 
 
-[Try it on Compiler Explorer](https://compiler-explorer.com/z/f9Mfebxv5)!
-
 ## Add cpp_ulid to your project
 
 For a manual setup, copy the `include/` tree into your project and add it to your compiler's include paths. Include `<ulid.hpp>`.
@@ -89,6 +87,24 @@ static_assert(id->to_string() == "000000001A0000000000000000");
 ```
 
 If you already have the ten bytes, pass them to `from_parts(timestamp_ms, bytes)`. A timestamp that does not fit in six bytes is rejected before the filler runs. `generate()` throws `std::out_of_range` for that error, and `from_parts()` and `try_generate()` return `std::nullopt`. Exceptions from your filler reach you with either generation method. If your filler is `noexcept`, then so is `try_generate()`.
+
+### Adapt an existing random source
+
+`ulid::from_urbg(engine)` turns an engine into a ten-byte filler. It takes several bytes from each draw, starting at the high end. A 64-bit engine fills the field in two draws. The engine's advertised range must have a power-of-two number of values and at least 256 values. Engines such as `std::mt19937` and `std::mt19937_64` fit that range.
+
+```cpp
+#include <iostream>
+#include <random>
+#include <ulid.hpp>
+
+int main() {
+    std::mt19937_64 engine{42}; // Fixed seed for a repeatable example
+    auto fill = ulid::from_urbg(engine);
+    std::cout << ulid::ulid_t::generate(42, fill) << '\n';
+}
+```
+
+If you already have a callable that returns one `std::uint8_t` at a time, use `ulid::from_byte_source(next_byte)`. It calls your source ten times per fill. Both adapters borrow their source, so keep the engine or callable alive while using the filler. You can pass either filler to `ulid_t` or to a `monotonic_generator`.
 
 ### Keep your own monotonic sequence
 

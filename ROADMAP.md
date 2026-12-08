@@ -10,7 +10,7 @@ Students use the source and README together. Preserve comments that explain the 
 - [x] Reject monotonic counter overflow. [PR #2](https://github.com/ulfben/cpp_ulid/pull/2)
 - [x] 1. [Package the library and run GoogleTest in CI](#1-package-the-library-and-run-googletest-in-ci) · [PR #3](https://github.com/ulfben/cpp_ulid/pull/3)
 - [x] 2. [Add checked value construction and stateless generation](#2-add-checked-value-construction-and-stateless-generation) · [PR #4](https://github.com/ulfben/cpp_ulid/pull/4)
-- [ ] 3. [Expose a caller-owned monotonic generator](#3-expose-a-caller-owned-monotonic-generator)
+- [x] 3. [Expose a caller-owned monotonic generator](#3-expose-a-caller-owned-monotonic-generator) · [PR #5](https://github.com/ulfben/cpp_ulid/pull/5)
 - [ ] 4. [Add optional randomness adapters](#4-add-optional-randomness-adapters)
 - [ ] 5. [Replace the default PRNG and remove the copied headers](#5-replace-the-default-prng-and-remove-the-copied-headers)
 - [ ] 6. [Build a demo against upstream cpp_prngs](#6-build-a-demo-against-upstream-cpp_prngs)
@@ -61,8 +61,8 @@ Add `from_byte_source()` and `from_urbg()` as optional helpers in `<ulid.hpp>`. 
 
 **Checks before merge**
 
-- Use deterministic fixtures to verify exact bytes, including full-width ranges and their arithmetic boundaries. Check two draws for a 64-bit engine and three for a 32-bit engine.
-- Check unsupported ranges at compile time, borrowed-source behavior, `constexpr` where supported, and conditional `noexcept` or exception propagation.
+- [x] Use deterministic fixtures to verify exact bytes, including full-width ranges and their arithmetic boundaries. Check two draws for a 64-bit engine and three for a 32-bit engine.
+- [x] Check unsupported ranges at compile time, borrowed-source behavior, `constexpr` where supported, and conditional `noexcept` or exception propagation.
 
 ## 5. Replace the default PRNG and remove the copied headers
 
