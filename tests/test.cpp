@@ -2,10 +2,12 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <compare>
 #include <gtest/gtest.h>
 #include <random>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include <sstream>
@@ -67,6 +69,94 @@ namespace {
 				<< "Unexpected character in ULID string: " << c;
 		}
 	}
+
+	TEST(Ulid, FromPartsStoresTimestampBeforeRandomBytes){
+		constexpr std::array<ulid_t::byte, 10> random_bytes{10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
+		constexpr auto id = ulid_t::from_parts(0x0102'0304'0506, random_bytes);
+		static_assert(id.has_value());
+		const std::array<ulid_t::byte, 16> expected{1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
+		EXPECT_EQ(id->to_bytes(), expected);
+		EXPECT_FALSE(ulid_t::from_parts(0x1'0000'0000'0000, random_bytes).has_value());
+	}
+
+	TEST(Ulid, ExplicitGenerationChecksTimestampBeforeFilling){
+		constexpr std::uint64_t last_timestamp = 0xFFFF'FFFF'FFFF;
+		int fill_calls = 0;
+		const auto fill = [&fill_calls](ulid::random_field_view& bytes) noexcept{
+			++fill_calls;
+			std::fill(bytes.begin(), bytes.end(), 0xAB);
+		};
+		static_assert(noexcept(ulid_t::try_generate(last_timestamp, fill)));
+		static_assert(noexcept(ulid_t::try_generate(fill)));
+
+		EXPECT_FALSE(ulid_t::try_generate(last_timestamp + 1, fill).has_value());
+		EXPECT_THROW(static_cast<void>(ulid_t::generate(last_timestamp + 1, fill)), std::out_of_range);
+		EXPECT_EQ(fill_calls, 0);
+
+		const auto first = ulid_t::try_generate(0, fill);
+		ASSERT_TRUE(first.has_value());
+		EXPECT_EQ(first->timestamp_ms(), 0u);
+		EXPECT_EQ(fill_calls, 1);
+		const auto last = ulid_t::generate(last_timestamp, fill);
+		EXPECT_EQ(last.timestamp_ms(), last_timestamp);
+		EXPECT_EQ(fill_calls, 2);
+		const auto suffix = last.as_bytes().last<10>();
+		EXPECT_TRUE(std::all_of(suffix.begin(), suffix.end(), [](auto byte){ return byte == 0xAB; }));
+	}
+
+	TEST(Ulid, ClockTimestampChecksEpochAndRange){
+		using namespace std::chrono;
+		using ulid::detail::timestamp_from_clock;
+		const auto epoch = sys_time<nanoseconds>{};
+		EXPECT_FALSE(timestamp_from_clock(epoch - nanoseconds{1}).has_value());
+		EXPECT_EQ(timestamp_from_clock(epoch), std::uint64_t{0});
+		EXPECT_EQ(timestamp_from_clock(epoch + microseconds{1500}), std::uint64_t{1});
+
+		constexpr auto last_timestamp = milliseconds{0xFFFF'FFFF'FFFFLL};
+		EXPECT_EQ(timestamp_from_clock(sys_time<milliseconds>{last_timestamp}),
+			static_cast<std::uint64_t>(last_timestamp.count()));
+		EXPECT_FALSE(timestamp_from_clock(sys_time<milliseconds>{last_timestamp + milliseconds{1}}).has_value());
+	}
+
+	TEST(Ulid, SystemClockGenerationUsesSuppliedRandomness){
+		int fill_calls = 0;
+		const auto fill = [&fill_calls](ulid::random_field_view bytes) noexcept{
+			++fill_calls;
+			std::fill(bytes.begin(), bytes.end(), 0x42);
+		};
+
+		const auto id = ulid_t::generate(fill);
+		const auto maybe_id = ulid_t::try_generate(fill);
+		ASSERT_TRUE(maybe_id.has_value());
+		EXPECT_EQ(fill_calls, 2);
+		std::array<ulid_t::byte, 10> expected{};
+		expected.fill(0x42);
+		EXPECT_TRUE(std::ranges::equal(id.as_bytes().last<10>(), expected));
+		EXPECT_TRUE(std::ranges::equal(maybe_id->as_bytes().last<10>(), expected));
+	}
+
+	TEST(Ulid, FillerExceptionsPropagate){
+		const auto fail = [](ulid::random_field_view bytes){
+			bytes.front() = 0xFF;
+			throw std::runtime_error{"Filler failed"};
+		};
+		static_assert(!noexcept(ulid_t::try_generate(42, fail)));
+		static_assert(!noexcept(ulid_t::try_generate(fail)));
+		EXPECT_THROW(static_cast<void>(ulid_t::try_generate(42, fail)), std::runtime_error);
+		EXPECT_THROW(static_cast<void>(ulid_t::try_generate(fail)), std::runtime_error);
+		EXPECT_THROW(static_cast<void>(ulid_t::generate(42, fail)), std::runtime_error);
+		EXPECT_THROW(static_cast<void>(ulid_t::generate(fail)), std::runtime_error);
+	}
+
+	// Forty-two is 1 * 32 + 10, so its timestamp ends in "1A" in Crockford Base32.
+	constexpr auto fill_zero = [](ulid::random_field_view bytes) noexcept{
+		for(auto& byte : bytes){
+			byte = 0;
+		}
+	};
+	constexpr auto fixed_id = ulid_t::try_generate(42, fill_zero);
+	static_assert(fixed_id.has_value());
+	static_assert(fixed_id->to_string() == "000000001A0000000000000000");
 
 	TEST(Ulid, RoundtripGenerate){
 		// Basic property test: generate -> to_string -> from_string is identity.

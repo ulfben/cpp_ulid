@@ -4,6 +4,7 @@
 #include <array>
 #include <chrono>
 #include <compare>
+#include <concepts>
 #include <cstdint>
 #include <optional>
 #include <ostream>
@@ -11,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <format>
 #include <charconv>
@@ -41,6 +43,17 @@
 //   - ulid_t::generate()
 //       Create a ULID using the current timestamp and a per-thread PRNG.
 //       Sorted at millisecond precision; not strictly monotonic.
+//       Throws std::out_of_range if the clock is outside the ULID range.
+//
+//   - ulid_t::generate(fill) or ulid_t::generate(timestamp_ms, fill)
+//       Supply a function that writes all ten random bytes. Pass a timestamp
+//       to generate at a specific time. Throws std::out_of_range if it won't fit.
+//       try_generate() returns std::nullopt for that error instead.
+//       Exceptions from the filler reach the caller in either case.
+//
+//   - ulid_t::from_parts(timestamp_ms, randomness)
+//       Build a ULID from a timestamp and ten bytes you already have.
+//       Returns std::nullopt if the timestamp won't fit.
 //
 //   - ulid_t::generate_monotonic()
 //       Per-thread monotonic ULID generator. Ensures lexicographically
@@ -92,15 +105,43 @@
 // Notes
 // -----
 //   - Uses RomuDuoJr by default, but the PRNG backend is pluggable.
-//   - Fully constexpr-friendly except where string allocation is required.
+//   - Pass an explicit timestamp and a constexpr filler to generate a ULID
+//     at compile time.
 //
 // Many thanks to Marius Bancila for inspiration:
 //   https://mariusbancila.ro/blog/2025/11/27/universally-unique-lexicographically-sortable-identifiers-ulids/
 
 namespace ulid{
 
+	using random_field_view = std::span<std::uint8_t, 10>;
+
+	// Give the filler a view of the random field. It must write all ten bytes.
+	template<class Fill>
+	concept random_field_source = requires(Fill& fill, random_field_view bytes){
+		{ fill(bytes) } -> std::same_as<void>;
+	};
+
 	namespace detail{
 		class monotonic_generator;
+
+		// A 1 in bit 48 would need a seventh byte. Subtract one to get
+		// the largest number that fits in the six timestamp bytes.
+		inline constexpr std::uint64_t max_timestamp_ms = (std::uint64_t{1} << 48) - 1;
+
+		template<class Duration>
+		constexpr std::optional<std::uint64_t> timestamp_from_clock(std::chrono::sys_time<Duration> time) noexcept{
+			const auto elapsed = time.time_since_epoch();
+			// Check before converting to whole milliseconds. A time just before
+			// the epoch would otherwise round to zero.
+			if(elapsed < Duration::zero()){
+				return std::nullopt;
+			}
+			const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+			if(ms > static_cast<std::chrono::milliseconds::rep>(max_timestamp_ms)){
+				return std::nullopt;
+			}
+			return static_cast<std::uint64_t>(ms);
+		}
 	}
 
 	class ulid_t final{
@@ -112,11 +153,57 @@ namespace ulid{
 		// good statistical quality for non-cryptographic identifiers.
 		// see: https://github.com/ulfben/cpp_prngs/ for benchmarks and more information
 
-		[[nodiscard]] static ulid_t generate() noexcept{
-			return generate_at(now_ms());
+		[[nodiscard]] static ulid_t generate(){
+			return generate_with_default_rng(current_timestamp());
 		}
 
 		[[nodiscard]] static ulid_t generate_monotonic();
+
+		template<random_field_source Fill>
+		[[nodiscard]] static ulid_t generate(Fill&& fill){
+			return generate_at(current_timestamp(), fill);
+		}
+
+		template<random_field_source Fill>
+		[[nodiscard]] constexpr static ulid_t generate(std::uint64_t timestamp_ms, Fill&& fill){
+			const auto id = try_generate(timestamp_ms, fill);
+			if(!id){
+				throw std::out_of_range{"Timestamp does not fit in a ULID"};
+			}
+			return *id;
+		}
+
+		template<random_field_source Fill>
+		[[nodiscard]] static std::optional<ulid_t> try_generate(Fill&& fill)
+			noexcept(std::is_nothrow_invocable_v<Fill&, random_field_view&>){
+			const auto timestamp_ms = now_ms();
+			if(!timestamp_ms){
+				return std::nullopt;
+			}
+			return generate_at(*timestamp_ms, fill);
+		}
+
+		template<random_field_source Fill>
+		[[nodiscard]] constexpr static std::optional<ulid_t> try_generate(std::uint64_t timestamp_ms, Fill&& fill)
+			noexcept(std::is_nothrow_invocable_v<Fill&, random_field_view&>){
+			if(timestamp_ms > detail::max_timestamp_ms){
+				return std::nullopt;
+			}
+			return generate_at(timestamp_ms, fill);
+		}
+
+		[[nodiscard]] constexpr static std::optional<ulid_t>
+		from_parts(std::uint64_t timestamp_ms, std::span<const byte, 10> randomness) noexcept{
+			if(timestamp_ms > detail::max_timestamp_ms){
+				return std::nullopt;
+			}
+			auto id = with_timestamp(timestamp_ms);
+			auto bytes = id.random_bytes();
+			for(std::size_t i = 0; i < bytes.size(); ++i){
+				bytes[i] = randomness[i];
+			}
+			return id;
+		}
 
 		[[nodiscard]] constexpr static ulid_t from_bytes(std::span<const byte, 16> bytes) noexcept{
 			ulid_t ulid{}; // manual copy to avoid pulling in <algorithm>. sorry for the crime scene!
@@ -291,14 +378,29 @@ namespace ulid{
 
 		std::array<byte, 16> data{};
 
-		static ulid_t generate_at(std::uint64_t ts) noexcept{			
-			static thread_local auto rng = PRNG{salted_seed(ts)};
-			ulid_t ulid{};
-			write_big_endian<6>(ts, ulid.timestamp_bytes());
-			for(auto& b : ulid.random_bytes()){
+		// Put the timestamp in the first six bytes. The last ten start at zero.
+		constexpr static ulid_t with_timestamp(std::uint64_t timestamp_ms) noexcept{
+			ulid_t id{};
+			write_big_endian<6>(timestamp_ms, id.timestamp_bytes());
+			return id;
+		}
+
+		template<random_field_source Fill>
+		constexpr static ulid_t generate_at(std::uint64_t timestamp_ms, Fill& fill)
+			noexcept(std::is_nothrow_invocable_v<Fill&, random_field_view&>){
+			auto id = with_timestamp(timestamp_ms);
+			auto bytes = id.random_bytes();
+			fill(bytes);
+			return id;
+		}
+
+		static ulid_t generate_with_default_rng(std::uint64_t timestamp_ms) noexcept{
+			static thread_local auto rng = PRNG{salted_seed(timestamp_ms)};
+			auto id = with_timestamp(timestamp_ms);
+			for(auto& b : id.random_bytes()){
 				b = rng.bits_as<byte>();
 			}
-			return ulid;
+			return id;
 		}
 
 		constexpr std::span<byte, 6> timestamp_bytes() noexcept{
@@ -307,8 +409,8 @@ namespace ulid{
 		constexpr std::span<const byte, 6> timestamp_bytes() const noexcept{
 			return std::span<const byte, 6>{data.cbegin(), 6};
 		}
-		constexpr std::span<byte, 10> random_bytes() noexcept{
-			return std::span<byte, 10>{data.begin() + 6, 10};
+		constexpr random_field_view random_bytes() noexcept{
+			return random_field_view{data.begin() + 6, 10};
 		}
 		constexpr std::span<byte, 8> high_bytes() noexcept{
 			return std::span<byte, 8>{data.begin(), 8};
@@ -317,13 +419,16 @@ namespace ulid{
 			return std::span<byte, 8>{data.begin() + 8, 8};
 		}
 
-		static std::uint64_t now_ms() noexcept{
-			using namespace std::chrono;
-			return static_cast<std::uint64_t>(
-				duration_cast<milliseconds>(
-					system_clock::now().time_since_epoch()
-				).count()
-				);
+		static std::optional<std::uint64_t> now_ms() noexcept{
+			return detail::timestamp_from_clock(std::chrono::system_clock::now());
+		}
+
+		static std::uint64_t current_timestamp(){
+			const auto timestamp_ms = now_ms();
+			if(!timestamp_ms){
+				throw std::out_of_range{"System time is outside the ULID timestamp range"};
+			}
+			return *timestamp_ms;
 		}
 
 		constexpr static std::string encode_base32(std::span<const byte, 16> bytes){
@@ -364,6 +469,8 @@ namespace ulid{
 		}
 
 		//helper for extracting bytes in big-endian order
+		// Start with the most significant byte. Shift it into the bottom eight
+		// bits, then keep just those eight bits with the mask 0xFF.
 		template<std::size_t N>
 		constexpr static void write_big_endian(std::uint64_t value, std::span<byte, N> out) noexcept{
 			static_assert(N <= 8);
@@ -453,7 +560,7 @@ namespace ulid{
 
 	inline ulid_t ulid_t::generate_monotonic(){
 		static thread_local detail::monotonic_generator generator;
-		return generator.generate(now_ms(), generate_at);
+		return generator.generate(current_timestamp(), generate_with_default_rng);
 	}
 
 	inline std::ostream& operator<<(std::ostream& os, const ulid_t& id){
