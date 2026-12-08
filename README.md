@@ -131,7 +131,28 @@ int main() {
 
 Call `sequence.generate(fill)` or `sequence.try_generate(fill)` to use the system clock. If the random field reaches all ones, the next call at the same or an earlier timestamp fails. `generate()` throws `std::overflow_error`, and `try_generate()` returns `std::nullopt`. Once the clock advances, the sequence can continue. A failed call preserves the generator's previous ID. If your filler throws, its exception still reaches you.
 
-The order guarantee applies to each generator instance. If threads share an instance, guard calls with a mutex. Use `ulid_t::generate_monotonic()` for a ready-made sequence on the current thread.
+The order guarantee applies to each generator instance. If threads share an instance, guard calls with a mutex. Use `ulid_t::generate_monotonic()` for a ready-made sequence on the current thread. If two sequences generate IDs in the same millisecond, the chance of a collision depends on how their random bytes are produced.
+
+### Demo with cpp_prngs
+
+RomuDuoJr produces 64 bits per draw. `Random<>::fill_bits()` uses eight bytes from the first draw and two from the second to fill the ULID's random field. The demo prints an ordinary ULID, then two increasing ULIDs at the same timestamp. [Complete example](examples/romuduojr_ulids.cpp)
+
+```cpp
+rnd::Random<rnd::RomuDuoJr> rng{42};
+constexpr std::uint64_t timestamp_ms = 42;
+const auto fill = [&rng](ulid::random_field_view bytes) noexcept {
+    rng.fill_bits(bytes.data(), bytes.size());
+};
+const auto id = ulid::ulid_t::generate(timestamp_ms, fill);
+```
+
+Enable the example to let CMake fetch the pinned upstream revision. Run it through CTest to see the three IDs.
+
+```sh
+cmake -S . -B out/examples -DCPP_ULID_BUILD_EXAMPLES=ON
+cmake --build out/examples --config Release
+ctest --test-dir out/examples -C Release -V -R "^cpp_ulid_cpp_prngs_demo$"
+```
 
 ## Human-readable extension
 
@@ -149,7 +170,7 @@ The readable parser can also run at compile time. It checks the calendar date an
 | `try_generate(fill)`, `try_generate(timestamp_ms, fill)` | `optional<ulid_t>` | Uses your filler. Returns `nullopt` for an invalid timestamp. The explicit-timestamp overload can run at compile time. |
 | `from_parts(timestamp_ms, bytes) noexcept`          | `optional<ulid_t>` | Constructs a ULID from a timestamp and ten bytes. Returns `nullopt` for an invalid timestamp. |
 | `generate_monotonic()`                            | `ulid_t`           | Produces a strictly increasing sequence per thread, including during clock rollback. Throws `std::out_of_range` for an invalid clock or `std::overflow_error` when the random field is exhausted, and propagates seeding failures. |
-| `from_bytes(span<const byte,16>) noexcept`        | `ulid_t`           | Constructs from 16 raw bytes.                                                                                                                |                                                                                                            |
+| `from_bytes(span<const byte,16>) noexcept`        | `ulid_t`           | Constructs from 16 raw bytes. |
 | `from_uint64s(uint64_t hi, uint64_t lo) noexcept` | `ulid_t` | Constructs a ULID from a 128-bit big-endian value split into high and low 64-bit words. |
 | `from_string(string_view) noexcept`               | `optional<ulid_t>` | Parses a 26-character Base32 ULID. Accepts lowercase and ambiguous input, returns canonical ULID or nullopt.|
 | `from_readable_string(string_view) noexcept`      | `optional<ulid_t>` | Parses the extended 35-character format (`YYYYMMDDThhmmssmmmZxxxxxxxxxxxxxxxx`). Returns `nullopt` on invalid input. Can run at compile time. |

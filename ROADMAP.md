@@ -12,7 +12,7 @@ Students use the source and README together. Preserve comments that explain the 
 - [x] 2. [Add checked value construction and stateless generation](#2-add-checked-value-construction-and-stateless-generation) · [PR #4](https://github.com/ulfben/cpp_ulid/pull/4)
 - [x] 3. [Expose a caller-owned monotonic generator](#3-expose-a-caller-owned-monotonic-generator) · [PR #5](https://github.com/ulfben/cpp_ulid/pull/5)
 - [x] 4. [Add optional randomness adapters](#4-add-optional-randomness-adapters) · [PR #6](https://github.com/ulfben/cpp_ulid/pull/6)
-- [ ] 5. [Replace the default PRNG and remove the copied headers](#5-replace-the-default-prng-and-remove-the-copied-headers)
+- [x] 5. [Replace the default PRNG and remove the copied headers](#5-replace-the-default-prng-and-remove-the-copied-headers) · [PR #8](https://github.com/ulfben/cpp_ulid/pull/8)
 - [ ] 6. [Build a demo against upstream cpp_prngs](#6-build-a-demo-against-upstream-cpp_prngs)
 - [x] 7. [Fix the readable timestamp boundary](#7-fix-the-readable-timestamp-boundary) · [PR #7](https://github.com/ulfben/cpp_ulid/pull/7)
 
@@ -89,7 +89,8 @@ Finish the README API table and show default generation, a compile-time ULID, a 
 
 **Checks before merge**
 
-- Build and run the demo against the pinned revision in CI. Compile the README examples and exercise the core build with examples disabled.
+- [x] Build and run the demo against the pinned revision in CI.
+- [x] Compile the README examples and exercise the core build with examples disabled.
 
 ## 7. Fix the readable timestamp boundary
 

@@ -58,3 +58,8 @@ jobs:
           cmake -S tests/consumer -B out/consumer-install "-DCMAKE_PREFIX_PATH=$PWD/out/relocated"
           cmake --build out/consumer-install --parallel
           ctest --test-dir out/consumer-install --output-on-failure --no-tests=error
+      - name: Build and run the cpp_prngs demo
+        run: |
+          cmake -S . -B out/demo -DCMAKE_BUILD_TYPE=Release -DCPP_ULID_BUILD_EXAMPLES=ON
+          cmake --build out/demo --parallel
+          ctest --test-dir out/demo --output-on-failure --no-tests=error
