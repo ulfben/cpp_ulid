@@ -9,6 +9,7 @@
 #include <optional>
 #include <ostream>
 #include <random>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -572,14 +573,14 @@ namespace ulid{
 			return false;
 		}
 
-		//helper for extracting bytes in big-endian order
-		// Start with the most significant byte. Shift it into the bottom eight
-		// bits, then keep just those eight bits with the mask 0xFF.
+		// Big-endian order puts the least significant byte at the back.
+		// Start there, keep the low eight bits, then shift the next byte down.
 		template<std::size_t N>
 		constexpr static void write_big_endian(std::uint64_t value, std::span<byte, N> out) noexcept{
 			static_assert(N <= 8);
-			for(std::size_t i = 0; i < N; ++i){
-				out[i] = static_cast<byte>((value >> ((N - 1 - i) * 8)) & 0xFF);
+			for(auto& b : std::views::reverse(out)){
+				b = static_cast<byte>(value & 0xFF);
+				value >>= 8;
 			}
 		}
 
