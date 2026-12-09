@@ -256,6 +256,28 @@ namespace ulid{
 	}
 
 	class ulid_t final{
+		// Big-endian order puts the least significant byte at the back.
+		// Start there, keep the low eight bits, then shift the next byte down.
+		template<std::size_t N>
+		constexpr static void write_big_endian(std::uint64_t value, std::span<std::uint8_t, N> out) noexcept{
+			static_assert(N <= 8);
+			for(auto& b : std::views::reverse(out)){
+				b = static_cast<std::uint8_t>(value & 0xFF);
+				value >>= 8;
+			}
+		}
+
+		template<std::size_t N>
+		constexpr static std::uint64_t read_big_endian(std::span<const std::uint8_t, N> in) noexcept{
+			static_assert(N <= 8);
+			std::uint64_t value = 0;
+			for(auto b : in){
+				// Shift the bytes we've read left to make room for the next byte.
+				value = (value << 8) | static_cast<std::uint64_t>(b);
+			}
+			return value;
+		}
+
 	public:
 		using byte = std::uint8_t;
 
@@ -568,28 +590,6 @@ namespace ulid{
 				b = 0;
 			}
 			return false;
-		}
-
-		// Big-endian order puts the least significant byte at the back.
-		// Start there, keep the low eight bits, then shift the next byte down.
-		template<std::size_t N>
-		constexpr static void write_big_endian(std::uint64_t value, std::span<byte, N> out) noexcept{
-			static_assert(N <= 8);
-			for(auto& b : std::views::reverse(out)){
-				b = static_cast<byte>(value & 0xFF);
-				value >>= 8;
-			}
-		}
-
-		template<std::size_t N>
-		constexpr static std::uint64_t read_big_endian(std::span<const byte, N> in) noexcept{
-			static_assert(N <= 8);
-			std::uint64_t value = 0;
-			for(byte b : in){
-				// Shift the bytes we've read left to make room for the next byte.
-				value = (value << 8) | static_cast<std::uint64_t>(b);
-			}
-			return value;
 		}
 
 		constexpr static std::optional<std::uint8_t> decode_crockford(char c) noexcept{

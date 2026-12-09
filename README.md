@@ -233,7 +233,7 @@ cmake --build --preset dev
 ctest --preset dev
 ```
 
-GitHub Actions runs the suite on Windows with MSVC and on Linux with ASan and UBSan. To enable the same instrumentation in a local Linux test build, configure with `-DCPP_ULID_BUILD_TESTS=ON -DCPP_ULID_ENABLE_SANITIZERS=ON`.
+GitHub Actions runs the suite on Windows with MSVC, macOS with Apple Clang and libc++, and Linux with ASan and UBSan. To enable the same instrumentation in a local Linux test build, configure with `-DCPP_ULID_BUILD_TESTS=ON -DCPP_ULID_ENABLE_SANITIZERS=ON`.
 
 ## Roadmap
 
