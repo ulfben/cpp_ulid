@@ -437,8 +437,8 @@ namespace ulid{
 
 		[[nodiscard]] constexpr std::pair<std::uint64_t, std::uint64_t> to_uint64s() const noexcept{
 			const auto bytes = as_bytes();
-			const std::uint64_t hi = read_big_endian_u64(bytes.first<8>());
-			const std::uint64_t lo = read_big_endian_u64(bytes.last<8>());
+			const std::uint64_t hi = read_big_endian(bytes.first<8>());
+			const std::uint64_t lo = read_big_endian(bytes.last<8>());
 			return {hi, lo};
 		}	
 
@@ -467,11 +467,7 @@ namespace ulid{
 		}
 
 		[[nodiscard]] constexpr std::uint64_t timestamp_ms() const noexcept{
-			std::uint64_t ts = 0;
-			for(const byte b : timestamp_bytes()){
-				ts = (ts << 8) | static_cast<std::uint64_t>(b);
-			}
-			return ts;
+			return read_big_endian(timestamp_bytes());
 		}
 
 		constexpr auto operator<=>(const ulid_t&) const = default;
@@ -541,9 +537,8 @@ namespace ulid{
 
 		constexpr static std::string encode_base32(std::span<const byte, 16> bytes){
 			// interpret the 16 bytes as a single 128-bit big-endian integer: N = (hi << 64) | lo
-			// interpret the 16 bytes as a single 128-bit big-endian integer: N = (hi << 64) | lo
-			const std::uint64_t hi = read_big_endian_u64(bytes.first<8>());
-			const std::uint64_t lo = read_big_endian_u64(bytes.last<8>());
+			const std::uint64_t hi = read_big_endian(bytes.first<8>());
+			const std::uint64_t lo = read_big_endian(bytes.last<8>());
 
 			// we want 26 digits, each is 5 bits, covering bits 125..0 of the 128-bit value.
 			std::string out(26, '0');
@@ -588,12 +583,15 @@ namespace ulid{
 			}
 		}
 
-		constexpr static std::uint64_t read_big_endian_u64(std::span<const byte, 8> in) noexcept{
-			std::uint64_t v = 0;
+		template<std::size_t N>
+		constexpr static std::uint64_t read_big_endian(std::span<const byte, N> in) noexcept{
+			static_assert(N <= 8);
+			std::uint64_t value = 0;
 			for(byte b : in){
-				v = (v << 8) | static_cast<std::uint64_t>(b);
+				// Shift the bytes we've read left to make room for the next byte.
+				value = (value << 8) | static_cast<std::uint64_t>(b);
 			}
-			return v;
+			return value;
 		}
 
 		constexpr static std::optional<std::uint8_t> decode_crockford(char c) noexcept{
