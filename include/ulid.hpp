@@ -333,8 +333,8 @@ namespace ulid{
 					carry = new_carry;
 				}
 			}
-			// Optional canonicality check: top 2 bits of 130-bit value should be zero.
-			// Those are bits 128 and 129, which correspond to the lowest 2 bits of acc[2].        
+			// The first two bits are zero padding. They sit just above the 128 ULID bits,
+			// in the lowest two bits of acc[2].
 			if((acc[2] & 0x3u) != 0){
 				return std::nullopt;
 			}
@@ -479,12 +479,8 @@ namespace ulid{
 	private:
 		friend class monotonic_generator;
 
-		static constexpr char ENCODING[32] = {
-			'0','1','2','3','4','5','6','7','8','9',
-			'A','B','C','D','E','F','G','H','J','K',
-			'M','N','P','Q','R','S','T','V','W','X',
-			'Y','Z'
-		};
+		static constexpr std::string_view ENCODING = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+		static_assert(ENCODING.size() == 32);
 
 		std::array<byte, 16> data{};
 
@@ -545,7 +541,8 @@ namespace ulid{
 			const std::uint64_t hi = read_big_endian_u64(bytes.first<8>());
 			const std::uint64_t lo = read_big_endian_u64(bytes.last<8>());
 
-			// we want 26 digits, each is 5 bits, covering bits 125..0 of the 128-bit value.
+			// Each of the 26 digits holds five bits. The first takes two leading zeros
+			// and the top three ULID bits. The other 25 digits cover the remaining bits.
 			std::string out(26, '0');
 			for(int i = 0; i < 26; ++i){
 				const auto digit = extract_digit(hi, lo, i);
@@ -555,7 +552,7 @@ namespace ulid{
 		}
 
 		constexpr static std::uint32_t extract_digit(std::uint64_t hi, std::uint64_t lo, int index) noexcept{
-			const int shift = 125 - (5 * index); // bit index of MSB of this 5-bit digit
+			const int shift = 125 - (5 * index); // Number of bits below this five-bit group.
 			if(shift == 0){ // Lowest 5 bits of N
 				return static_cast<std::uint32_t>(lo & 0x1Fu);
 			} else if(shift < 64){ // digit spans (possibly) across hi/lo; use the low 64 bits of (N >> shift)
