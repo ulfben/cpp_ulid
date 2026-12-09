@@ -334,9 +334,9 @@ namespace ulid{
 					carry = new_carry;
 				}
 			}
-			// The first two bits are zero padding. They sit just above the 128 ULID bits,
-			// in the lowest two bits of acc[2].
-			if((acc[2] & 0x3u) != 0){
+			// The 26 Base32 digits can hold up to 130 bits. All bits beyond
+			// the 128-bit ULID are in acc[2] and must be zero.
+			if(acc[2] != 0){
 				return std::nullopt;
 			}
 			// acc[1] holds the high half (bits 64..127), acc[0] the low half (bits 0..63).
