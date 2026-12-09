@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <compare>
 #include <concepts>
@@ -173,15 +174,14 @@ namespace ulid{
 		template<std::uniform_random_bit_generator Rng>
 		constexpr int urbg_bit_width() noexcept{
 			// Shift the range down to start at zero. If it has 2^n values,
-			// its largest offset is n ones in binary. Count those ones at
-			// compile time. Any bits left over mean the range is uneven.
-			auto largest_offset = Rng::max() - Rng::min();
-			int bits = 0;
-			while((largest_offset & 1) != 0){
-				++bits;
-				largest_offset >>= 1;
-			}
-			return largest_offset == 0 ? bits : 0;
+			// its largest offset is n ones in binary. Comparing the trailing
+			// ones with the full width tells us whether every bit is a one.
+			// Subtraction can promote narrow types to int. The bit functions
+			// need an unsigned type, so use the unsigned form of the result.
+			using offset_type = std::make_unsigned_t<decltype(Rng::max() - Rng::min())>;
+			const auto largest_offset = static_cast<offset_type>(Rng::max() - Rng::min());
+			const int bits = std::countr_one(largest_offset);
+			return bits == std::bit_width(largest_offset) ? bits : 0;
 		}
 
 		template<class Rng>
