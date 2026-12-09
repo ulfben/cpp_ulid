@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(cpp_ulid LANGUAGES CXX)
+project(cpp_ulid VERSION 1.0.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -20,11 +20,19 @@ configure_package_config_file(
     "${CMAKE_CURRENT_BINARY_DIR}/cpp_ulidConfig.cmake"
     INSTALL_DESTINATION "${cpp_ulid_config_dir}"
 )
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/cpp_ulidConfigVersion.cmake"
+    VERSION "${PROJECT_VERSION}"
+    COMPATIBILITY SameMajorVersion
+    ARCH_INDEPENDENT
+)
 install(TARGETS cpp_ulid EXPORT cpp_ulidTargets
     FILE_SET HEADERS DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
 )
 install(EXPORT cpp_ulidTargets NAMESPACE cpp_ulid:: DESTINATION "${cpp_ulid_config_dir}")
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/cpp_ulidConfig.cmake"
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/cpp_ulidConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/cpp_ulidConfigVersion.cmake"
     DESTINATION "${cpp_ulid_config_dir}"
 )
 install(FILES LICENSE.txt DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/cpp_ulid")

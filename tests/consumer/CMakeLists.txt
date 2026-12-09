@@ -6,7 +6,7 @@ set(FETCHCONTENT_FULLY_DISCONNECTED ON)
 if(DEFINED CPP_ULID_SOURCE_DIR)
     add_subdirectory("${CPP_ULID_SOURCE_DIR}" cpp_ulid)
 else()
-    find_package(cpp_ulid CONFIG REQUIRED)
+    find_package(cpp_ulid ${CPP_ULID_PACKAGE_VERSION} CONFIG REQUIRED)
 endif()
 
 add_executable(consumer main.cpp)

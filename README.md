@@ -201,7 +201,7 @@ cmake --install out/package --prefix out/install
 Point your application's `CMAKE_PREFIX_PATH` at that prefix and use:
 
 ```cmake
-find_package(cpp_ulid CONFIG REQUIRED)
+find_package(cpp_ulid 1 CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE cpp_ulid::cpp_ulid)
 ```
 
