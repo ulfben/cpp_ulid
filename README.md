@@ -6,9 +6,7 @@ A small, header-only C++ library for generating, parsing, and manipulating [ULID
 
 The [source header](include/ulid.hpp) is also teaching material. It walks through the byte layout, big-endian packing, and Crockford Base32 encoding.
 
-Provides fast generation, optional per-thread monotonicity, canonical [Crockford Base32 encoding](https://www.crockford.com/base32.html), and a compact, modern API. The library uses one C++23 header and the standard library. You can also supply your own source of random bytes.
-
-It comes with an extensive test suite validating correctness, encoding/decoding, monotonicity, and spec compliance. 
+The library uses one C++23 header and the standard library. Generate IDs from the system clock or a timestamp you provide, using the built-in generator or your own source of random bytes.
 
 ## What are ULIDs?
 
@@ -20,23 +18,20 @@ A [ULID](https://github.com/ulid/spec) is a 128-bit value with the following pro
 - Lexicographically sortable in timestamp order  
 - Human-friendly, URL-safe, case-insensitive input, uppercase canonical output  
 
-Great for: filenames, database keys, logs, ordering events in time, and distributed ID generation.
+Use ULIDs for database keys, log entries, and filenames you want sorted by time.
 
 ## Usage
 
 ```cpp
+#include <iostream>
 #include <ulid.hpp>
 
-using ulid::ulid_t;
-
-auto id  = ulid_t::generate();
-auto mid = ulid_t::generate_monotonic();
-
-std::string s = id.to_string();
-auto parsed   = ulid::ulid_t::from_string(s);
-
-if(parsed) {
-    std::uint64_t ts = parsed->timestamp_ms();
+int main() {
+    const auto id = ulid::ulid_t::generate();
+    const auto text = id.to_string();
+    if (const auto parsed = ulid::ulid_t::from_string(text)) {
+        std::cout << *parsed << '\n';
+    }
 }
 ```
 
@@ -51,7 +46,7 @@ The no-argument methods share one `std::mt19937_64` per thread. The engine is se
 +-----------------------+-------------------------------------+
 ```
 
-To use your own random number generator, pass a function that fills the last ten bytes. With your filler, `cpp_ulid` skips both initializing its default Mersenne Twister (`std::mt19937_64`) and calling `std::random_device` to seed it.
+To use your own random number generator, pass a function that takes a `ulid::random_field_view`, fills all ten bytes, and returns `void`. With your filler, `cpp_ulid` skips initializing and seeding the default engine.
 
 You can also pass a timestamp in milliseconds since the Unix epoch. Using the same timestamp and random bytes gives you the same ULID.
 
@@ -74,7 +69,7 @@ If you already have the ten bytes, pass them to `from_parts(timestamp_ms, bytes)
 
 ### Adapt an existing random source
 
-`ulid::from_urbg(engine)` turns an engine into a ten-byte filler. It takes several bytes from each draw, starting at the high end. A 64-bit engine fills the field in two draws. The engine's advertised range must have a power-of-two number of values and at least 256 values. Engines such as `std::mt19937` and `std::mt19937_64` fit that range.
+`ulid::from_urbg(engine)` turns a random bit generator into a ten-byte filler. It takes whole bytes from each draw, starting at the high end. An engine that produces 64 random bits per draw fills the field in two draws. The engine's range must have a power-of-two number of values and at least 256 values. Engines such as `std::mt19937` and `std::mt19937_64` meet that requirement.
 
 ```cpp
 #include <iostream>
@@ -142,43 +137,44 @@ Use `to_readable_string()` and `from_readable_string()` to convert to and from t
 
 The readable parser can also run at compile time. It checks the calendar date and uses the same Base32 decoder as the canonical parser for the random suffix.
 
-## Creation
-| Function                                          | Returns            | Description                                                                                                                                  |
-| ------------------------------------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `generate()`                                     | `ulid_t`           | Uses the system clock and a per-thread PRNG. IDs from the same millisecond can appear in either order. Throws `std::out_of_range` for an invalid clock and propagates seeding failures. |
-| `generate(fill)`, `generate(timestamp_ms, fill)`    | `ulid_t`           | Uses your filler. Throws `std::out_of_range` for an invalid timestamp. |
-| `try_generate(fill)`, `try_generate(timestamp_ms, fill)` | `optional<ulid_t>` | Uses your filler. Returns `nullopt` for an invalid timestamp. The explicit-timestamp overload can run at compile time. |
-| `from_parts(timestamp_ms, bytes) noexcept`          | `optional<ulid_t>` | Constructs a ULID from a timestamp and ten bytes. Returns `nullopt` for an invalid timestamp. |
-| `generate_monotonic()`                            | `ulid_t`           | Produces a strictly increasing sequence per thread, including during clock rollback. Throws `std::out_of_range` for an invalid clock or `std::overflow_error` when the random field is exhausted, and propagates seeding failures. |
-| `from_bytes(span<const byte,16>) noexcept`        | `ulid_t`           | Constructs from 16 raw bytes. |
-| `from_uint64s(uint64_t hi, uint64_t lo) noexcept` | `ulid_t` | Constructs a ULID from a 128-bit big-endian value split into high and low 64-bit words. |
-| `from_string(string_view) noexcept`               | `optional<ulid_t>` | Parses a 26-character Base32 ULID. Accepts lowercase and ambiguous input, returns canonical ULID or nullopt.|
-| `from_readable_string(string_view) noexcept`      | `optional<ulid_t>` | Parses the extended 35-character format (`YYYYMMDDThhmmssmmmZxxxxxxxxxxxxxxxx`). Returns `nullopt` on invalid input. Can run at compile time. |
+## API reference
+
+`ulid::ulid_t` is a 16-byte value you can copy and compare. `ulid_t{}` creates the all-zero ID, and `ulid_t::byte` is `std::uint8_t`.
+
+### Build and parse a ULID
+
+| Static function on `ulid_t` | Returns | Use it to |
+| --- | --- | --- |
+| `generate()` | `ulid_t` | Generate an ID with the system clock and the default engine. Throws for an invalid clock or seeding failure. IDs within a millisecond can appear in either order. |
+| `generate_monotonic()` | `ulid_t` | Generate IDs in strictly increasing order on the current thread. Throws for an invalid clock, exhausted random field, or seeding failure. |
+| `generate(fill)`, `generate(timestamp_ms, fill)` | `ulid_t` | Generate with your filler. Omit the timestamp to use the system clock. Throws `std::out_of_range` for an invalid timestamp. |
+| `try_generate(fill)`, `try_generate(timestamp_ms, fill)` | `std::optional<ulid_t>` | Generate with your filler and get an empty result for an invalid timestamp. |
+| `from_parts(timestamp_ms, bytes)` | `std::optional<ulid_t>` | Build from a timestamp and ten random bytes. An invalid timestamp gives an empty result. |
+| `from_bytes(bytes)` | `ulid_t` | Build from all 16 raw bytes, with the timestamp first. |
+| `from_uint64s(hi, lo)` | `ulid_t` | Build from the high and low 64-bit words, in that order. |
+| `from_string(text)` | `std::optional<ulid_t>` | Parse 26 Crockford Base32 characters. Accepts lowercase, `I` and `L` for 1, and `O` for 0. Invalid text gives an empty result. |
+| `from_readable_string(text)` | `std::optional<ulid_t>` | Parse the 35-character format with the visible UTC timestamp. Invalid text gives an empty result. |
 
 ### Caller-owned monotonic generation
 
 | Method | Returns | Description |
 | ------ | ------- | ----------- |
 | `sequence.generate(fill)`, `sequence.generate(timestamp_ms, fill)` | `ulid_t` | Returns the next ID. Throws `std::out_of_range` for an invalid timestamp or `std::overflow_error` if the random field is exhausted. |
-| `sequence.try_generate(fill)`, `sequence.try_generate(timestamp_ms, fill)` | `optional<ulid_t>` | Returns `nullopt` for either error. If your filler is `noexcept`, so is the call. |
+| `sequence.try_generate(fill)`, `sequence.try_generate(timestamp_ms, fill)` | `std::optional<ulid_t>` | Gives an empty result for either error. If your filler is `noexcept`, so is the call. |
 
-## Conversion
-| Method                                          | Returns    | Description                                          |
-| ----------------------------------------------- | ---------- | ---------------------------------------------------- |
-| `to_string() const`                      | `string`   | 26-character canonical uppercase Crockford Base32 representation. |
-| `to_readable_string() const`                      | `string`   | Produces a 35-character human-readable ULID for logs and filenames. It starts with a UTC timestamp (`YYYYMMDDThhmmssmmmZ`, for example `20250102T030405678Z`), followed by 16 Base32 characters. Throws `std::out_of_range` for UTC years after 9999. |
-| `explicit operator string() const`              | `string`   | Same as `to_string()`.                               |
-| `to_bytes() const noexcept`      | `array<byte,16>`    | Raw bytes in big-endian layout.                      |
-| `as_bytes() const noexcept` | `span<const byte,16>`     | Borrow internal bytes.                               |
-| `to_uint64s() const noexcept` | `pair<uint64_t,uint64_t>` | Returns the 128-bit value as `{hi, lo}` 64-bit words in big-endian layout. |
-| `timestamp_ms() const noexcept`        | `uint64_t` | Extract 48-bit timestamp field.                      |
+### Format and inspect a ULID
 
-## Operators
-| Operator     | Description                                  |
-| ------------ | -------------------------------------------- |
-| `<=>`        | Strong ordering across entire 128-bit value. |
-| `==`         | Structural equality.                         |
-| `operator<<` | Streams the canonical ULID string.           |
+| Method | Returns | Use it to |
+| --- | --- | --- |
+| `id.to_string()` | `std::string` | Get the canonical 26-character uppercase Crockford Base32 string. |
+| `id.to_readable_string()` | `std::string` | Get a 35-character ULID for logs or filenames, starting with UTC time such as `20250102T030405678Z` followed by 16 Base32 characters. Throws `std::out_of_range` for UTC years after 9999. |
+| `static_cast<std::string>(id)` | `std::string` | Get the same string as `id.to_string()`. |
+| `id.to_bytes()` | `std::array<byte, 16>` | Copy the 16 bytes, timestamp first. |
+| `id.as_bytes()` | `std::span<const byte, 16>` | Read the same bytes without copying. Keep the ID alive while you use the view. |
+| `id.to_uint64s()` | Pair of `std::uint64_t` values | Get the high and low 64-bit words as `{hi, lo}`. |
+| `id.timestamp_ms()` | `std::uint64_t` | Read the timestamp in milliseconds since the Unix epoch. |
+
+Compare IDs with the usual comparison operators. They compare the timestamp first, then the random field. Stream an ID with `<<` to print its canonical string.
 
 ## Installation
 
@@ -231,4 +227,4 @@ GitHub Actions runs the suite on Windows with MSVC and on Linux with ASan and UB
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md) for the next pull requests and their test checklists.
+See the [project roadmap](ROADMAP.md).
