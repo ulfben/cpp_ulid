@@ -750,6 +750,15 @@ namespace {
 		}
 	}
 
+	TEST(Ulid, ReadableStringKeepsMillisecondsAndRandomSuffix){
+		const auto fill = [](ulid::random_field_view bytes) noexcept{
+			std::ranges::fill(bytes, 0xFF);
+		};
+		EXPECT_EQ(ulid_t::generate(0, fill).to_readable_string(), "19700101T000000000Z" "ZZZZZZZZZZZZZZZZ");
+		EXPECT_EQ(ulid_t::generate(1, fill).to_readable_string(), "19700101T000000001Z" "ZZZZZZZZZZZZZZZZ");
+		EXPECT_EQ(ulid_t::generate(999, fill).to_readable_string(), "19700101T000000999Z" "ZZZZZZZZZZZZZZZZ");
+	}
+
 	TEST(Ulid, ReadableStringSortingMatchesValueSorting){
 		constexpr int N = 64;
 		std::array<ulid_t, N> ids{};

@@ -451,18 +451,18 @@ namespace ulid{
 		[[nodiscard]] std::string to_readable_string() const{
 			using namespace std::chrono;
 			using sys_ms = std::chrono::sys_time<std::chrono::milliseconds>;
-			const auto tp = sys_ms{milliseconds{timestamp_ms()}};
+			const auto ms = timestamp_ms();
+			const auto tp = sys_ms{milliseconds{ms}};
 			constexpr auto first_five_digit_year = sys_days{year{10000}/January/1};
 			if(tp >= first_five_digit_year){
 				throw std::out_of_range{"Readable ULID format requires a four-digit year"};
 			}
-			const auto ms = duration_cast<milliseconds>(tp.time_since_epoch());
-			std::string out = std::format("{:%Y%m%dT%H%M%S}{}Z", //YYYYMMDDThhmmssnnnZ, 19 chars for date-time
-				floor<std::chrono::seconds>(tp),
-				std::format("{:03}", ms.count() % 1000) //handle milliseconds manually
+			// Format the UTC date and time to whole seconds, then add three millisecond digits.
+			std::string out = std::format("{:%Y%m%dT%H%M%S}{:03}Z",
+				floor<seconds>(tp), ms % 1000
 			);
-			const auto full = to_string();				// 26 chars: 10 ts + 16 random
-			out.append(full.begin() + 10, full.end());  // append last 16 chars			
+			const auto full = to_string();
+			out.append(std::string_view{full}.substr(10)); // Skip the 10 canonical timestamp characters.
 			return out; // Final form: "YYYYMMDDThhmmssmmmZrrrrrrrrrrrrrrrr" (35 chars)
 		}
 
