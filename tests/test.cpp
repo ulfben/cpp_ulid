@@ -257,8 +257,10 @@ namespace {
 	static_assert(has_urbg_adapter<std::mt19937>);
 	static_assert(has_urbg_adapter<std::mt19937_64>);
 	static_assert(!has_urbg_adapter<std::minstd_rand>);
+	static_assert(has_urbg_adapter<scripted_urbg<std::uint8_t, 0, 0xFF, 1>>);
 	static_assert(!has_urbg_adapter<scripted_urbg<std::uint8_t, 0, 0x7F, 1>>);
 	static_assert(!has_urbg_adapter<scripted_urbg<std::uint16_t, 0, 0x100, 1>>);
+	static_assert(!has_urbg_adapter<scripted_urbg<std::uint16_t, 0, 0x2FF, 1>>);
 
 	static_assert([]{
 		std::uint8_t next = 0;
