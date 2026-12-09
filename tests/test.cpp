@@ -793,6 +793,13 @@ namespace {
 		EXPECT_FALSE(t3.has_value());
 	}
 
+	TEST(Ulid, ReadableParserRejectsPartiallyNumericField){
+		// The seconds field starts with a valid digit, followed by 'x'.
+		constexpr std::string_view readable = "20250101T00001x000Z0123456789ABCDEF";
+		static_assert(!ulid_t::from_readable_string(readable));
+		EXPECT_FALSE(ulid_t::from_readable_string(readable).has_value());
+	}
+
 	TEST(Ulid, ReadableRoundtripGenerate){
 	// generate -> to_readable_string -> from_readable_string is identity.
 		for(int i = 0; i < 500; ++i){
