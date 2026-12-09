@@ -16,6 +16,10 @@ Students use the source and README together. Preserve comments that explain the 
 - [x] 6. [Build a demo against upstream cpp_prngs](#6-build-a-demo-against-upstream-cpp_prngs) · [PR #9](https://github.com/ulfben/cpp_ulid/pull/9)
 - [x] 7. [Fix the readable timestamp boundary](#7-fix-the-readable-timestamp-boundary) · [PR #7](https://github.com/ulfben/cpp_ulid/pull/7)
 
+## Release preparation
+
+The original roadmap is complete. [Implementation refactoring checklist](https://github.com/ulfben/cpp_ulid/issues/11) · [Stable release checklist](https://github.com/ulfben/cpp_ulid/issues/21)
+
 ## 1. Package the library and run GoogleTest in CI
 
 Move the public header to `include/ulid.hpp` and the test source to `tests/`. Put the copied PRNG headers under a detail directory until PR 5. Export the CMake `INTERFACE` target `cpp_ulid::cpp_ulid` with its C++23 requirement, and support both `add_subdirectory()` and installed `find_package(cpp_ulid CONFIG REQUIRED)`.

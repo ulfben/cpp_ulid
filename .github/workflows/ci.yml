@@ -74,7 +74,8 @@ jobs:
 
           cmake --install out/ci --prefix "$PWD/out/prefix"
           mv out/prefix out/relocated
-          cmake -S tests/consumer -B out/consumer-install "-DCMAKE_PREFIX_PATH=$PWD/out/relocated"
+          cmake -S tests/consumer -B out/consumer-install \
+            "-DCMAKE_PREFIX_PATH=$PWD/out/relocated" -DCPP_ULID_PACKAGE_VERSION=1.0
           cmake --build out/consumer-install --parallel
           ctest --test-dir out/consumer-install --output-on-failure --no-tests=error
       - name: Build and run the cpp_prngs demo
