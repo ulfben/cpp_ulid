@@ -42,6 +42,12 @@ if(parsed) {
 
 The no-argument methods share one `std::mt19937_64` per thread. The engine is seeded from `std::random_device` when one of those methods first needs random bytes on that thread. If seeding fails, the exception reaches the caller.
 
+### Randomness and security
+
+The default Mersenne Twister (`std::mt19937_64`) is unsuitable for cryptography. Use ULIDs as identifiers and generate authentication tokens and other secrets separately.
+
+If your application needs cryptographically secure random bytes for its IDs, supply a filler backed by your operating system or a cryptographic library. When the clock stays the same or moves backward, monotonic generation adds one to the previous random field. Those increments are predictable with any randomness source.
+
 ### Supply your own random bytes
 
 ```text
