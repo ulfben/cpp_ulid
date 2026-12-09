@@ -350,24 +350,23 @@ namespace ulid{
 				return std::nullopt;
 			}			
 
-			auto parse_u32 = [](std::string_view s, std::size_t pos, std::size_t len) noexcept -> std::optional<unsigned>{
-				unsigned v{}; 
-				const char* first = s.data() + pos; 
-				const char* last = first + len;
-				auto rc = std::from_chars(first, last, v);
-				if(rc.ec != std::errc{} || rc.ptr != last){
+			const auto parse_field = [](std::string_view field) constexpr noexcept -> std::optional<unsigned>{
+				unsigned value{};
+				const auto last = field.data() + field.size();
+				const auto [end, error] = std::from_chars(field.data(), last, value);
+				if(error != std::errc{} || end != last){
 					return std::nullopt;
 				}
-				return v;
+				return value;
 			};
 
-			auto year_num = parse_u32(s, 0, 4); //0..3   year
-			auto month_num = parse_u32(s, 4, 2); // 4..5   month
-			auto day_num = parse_u32(s, 6, 2); //6..7   day
-			auto hour_num = parse_u32(s, 9, 2); //8 = 'T', 9..10  hour
-			auto minute_num = parse_u32(s, 11, 2); //11..12 minute
-			auto second_num = parse_u32(s, 13, 2); //13..14 second
-			auto millis_num = parse_u32(s, 15, 3); //15..17 millisecond
+			const auto year_num = parse_field(s.substr(0, 4));
+			const auto month_num = parse_field(s.substr(4, 2));
+			const auto day_num = parse_field(s.substr(6, 2));
+			const auto hour_num = parse_field(s.substr(9, 2));
+			const auto minute_num = parse_field(s.substr(11, 2));
+			const auto second_num = parse_field(s.substr(13, 2));
+			const auto millis_num = parse_field(s.substr(15, 3));
 
 			if(!year_num || !month_num || !day_num || !hour_num || !minute_num || !second_num || !millis_num){
 				return std::nullopt;
@@ -410,7 +409,7 @@ namespace ulid{
 			// replace the first six bytes with the timestamp from the date.
 			std::array<char, 26> canonical{};
 			canonical.fill('0');
-			s.copy(canonical.data() + 10, 16, 19);
+			std::ranges::copy(s.substr(19), std::span{canonical}.last<16>().begin());
 			auto id = from_string(std::string_view{canonical.data(), canonical.size()});
 			if(!id){
 				return std::nullopt;
