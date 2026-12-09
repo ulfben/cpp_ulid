@@ -4,6 +4,7 @@
 #include <cctype>
 #include <chrono>
 #include <compare>
+#include <concepts>
 #include <future>
 #include <gtest/gtest.h>
 #include <limits>
@@ -19,6 +20,11 @@
 
 namespace {
 	using ulid::ulid_t;
+
+	static_assert(sizeof(ulid_t) == 16);
+	static_assert(std::is_trivially_copyable_v<ulid_t>);
+	static_assert(std::is_standard_layout_v<ulid_t>);
+	static_assert(std::regular<ulid_t>);
 
 	//helper
 	// Crockford Base32 alphabet from the spec:
