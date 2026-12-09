@@ -9,6 +9,7 @@
 #include <optional>
 #include <ostream>
 #include <random>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -566,13 +567,14 @@ namespace ulid{
 		}
 
 		constexpr static bool increment_big_endian(std::span<byte, 10> rand) noexcept{
-			for(auto it = rand.rbegin(); it != rand.rend(); ++it){ // ULID is big-endian, so increment from least significant byte (back)
-				if(*it != 0xFF){
-					++(*it);
+			// ULID is big-endian, so start with the least significant byte at the back.
+			for(auto& b : std::views::reverse(rand)){
+				if(b != 0xFF){
+					++b;
 					return true;
 				}
 				// 0xFF rolls over to zero, so carry the 1 to the byte on the left.
-				*it = 0;
+				b = 0;
 			}
 			return false;
 		}
