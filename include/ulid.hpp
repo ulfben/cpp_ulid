@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <compare>
@@ -302,18 +303,13 @@ namespace ulid{
 				return std::nullopt;
 			}
 			auto id = with_timestamp(timestamp_ms);
-			auto bytes = id.random_bytes();
-			for(std::size_t i = 0; i < bytes.size(); ++i){
-				bytes[i] = randomness[i];
-			}
+			std::ranges::copy(randomness, id.random_bytes().begin());
 			return id;
 		}
 
 		[[nodiscard]] constexpr static ulid_t from_bytes(std::span<const byte, 16> bytes) noexcept{
-			ulid_t ulid{}; // manual copy to avoid pulling in <algorithm>. sorry for the crime scene!
-			ulid.data = {bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-				bytes[8], bytes[9], bytes[10],bytes[11],bytes[12],bytes[13],bytes[14],bytes[15]
-			};
+			ulid_t ulid{};
+			std::ranges::copy(bytes, ulid.data.begin());
 			return ulid;
 		}
 

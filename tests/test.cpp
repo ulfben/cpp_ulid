@@ -79,7 +79,8 @@ namespace {
 		constexpr std::array<ulid_t::byte, 10> random_bytes{10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
 		constexpr auto id = ulid_t::from_parts(0x0102'0304'0506, random_bytes);
 		static_assert(id.has_value());
-		const std::array<ulid_t::byte, 16> expected{1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
+		constexpr std::array<ulid_t::byte, 16> expected{1, 2, 3, 4, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
+		static_assert(ulid_t::from_bytes(expected) == *id);
 		EXPECT_EQ(id->to_bytes(), expected);
 		EXPECT_FALSE(ulid_t::from_parts(0x1'0000'0000'0000, random_bytes).has_value());
 	}
