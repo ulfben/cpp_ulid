@@ -512,19 +512,19 @@ namespace ulid{
 		}
 
 		constexpr std::span<byte, 6> timestamp_bytes() noexcept{
-			return std::span<byte, 6>{data.begin(), 6};
+			return std::span{data}.first<6>();
 		}
 		constexpr std::span<const byte, 6> timestamp_bytes() const noexcept{
-			return std::span<const byte, 6>{data.cbegin(), 6};
+			return std::span{data}.first<6>();
 		}
 		constexpr random_field_view random_bytes() noexcept{
-			return random_field_view{data.begin() + 6, 10};
+			return std::span{data}.last<10>();
 		}
 		constexpr std::span<byte, 8> high_bytes() noexcept{
-			return std::span<byte, 8>{data.begin(), 8};
+			return std::span{data}.first<8>();
 		}
 		constexpr std::span<byte, 8> low_bytes() noexcept{
-			return std::span<byte, 8>{data.begin() + 8, 8};
+			return std::span{data}.last<8>();
 		}
 
 		static std::optional<std::uint64_t> now_ms() noexcept{
